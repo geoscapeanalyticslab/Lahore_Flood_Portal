@@ -16,6 +16,7 @@ import { AreaRain } from '../components/WaterOverlays';
 import { useRainTest } from '../sim/useRainTest';
 import type { LayerConfig } from '../lib/types';
 import CompareTab, { type CompareState } from './CompareTab';
+import RoadmapSection from './RoadmapSection';
 
 const MLY = mapillaryToken();
 import { DEPTH_STOPS, HAZARD, hazardClass, loadFrame, loadMaxDepth, paintDifference, paint, type Frame, type PaintMode, type StormIndex, type StormStats } from './frames';
@@ -653,7 +654,7 @@ export default function StormView() {
           <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Lahore District</p>
         </div>
         <h1 className="text-[17px] font-semibold leading-tight text-slate-900">Flood depth and warnings</h1>
-        <p className="mt-1 rounded border border-rose-300 bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-800">DEMO – Uncalibrated, not for decisions or emergency use</p>
+        <p className="mt-1 rounded border border-rose-300 bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-800">DEMO – Uncalibrated, not for decisions or emergency use · <a href="#make-it-real" className="underline">What would make it real?</a></p>
         <div className="mt-1.5 flex gap-1 text-[11px]" role="group" aria-label="Flood type">
           <button onClick={() => setFloodType('flash')} aria-pressed={floodType === 'flash'} className={`flex-1 rounded border px-1.5 py-1 ${floodType === 'flash' ? 'border-blue-500 bg-blue-50 font-medium text-blue-800' : 'border-slate-300 text-slate-600'}`}>Flash flood (rain)</button>
           <button onClick={() => setFloodType('river')} aria-pressed={floodType === 'river'} className={`flex-1 rounded border px-1.5 py-1 ${floodType === 'river' ? 'border-amber-500 bg-amber-50 font-medium text-amber-800' : 'border-slate-300 text-slate-600'}`}>Riverine (Ravi) · Coming soon</button>
@@ -763,6 +764,7 @@ export default function StormView() {
           Uncalibrated design storms on a {stats ? stats.grid.dx_m.toFixed(0) : '33'} m grid over GEM-15 terrain (Google, CC-BY 4.0); land cover ESA WorldCover 2021 (CC-BY 4.0); buildings Overture Maps (Google, Microsoft, OSM) — height from OSM where mapped (under 1%), others drawn at 6 m, not measured; trees from ESA WorldCover; boundary: Lahore District. Not a forecast or warning service.
           {stats && ` Mass balance error ${stats.mass_balance.error_pct}%.`}
         </p>
+              <RoadmapSection />
       </section>
     </div>
   );
