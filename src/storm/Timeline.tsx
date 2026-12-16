@@ -18,14 +18,16 @@ export default function Timeline({
   tall?: boolean;
 }) {
   const total = storm.sim_hours * 60;
+  const river = storm.group === 'river';
   const option = useMemo<EChartsOption>(() => {
+    const flow = frames.map((f) => [f.t_min, Math.round((f.inflow_m3s ?? 0) * 35.315)]);
     const bars = storm.hyeto.map((mm, i) => [i * storm.block_min + storm.block_min / 2, (mm / storm.block_min) * 60]);
-    const area = frames.map((f) => [f.t_min, f.flooded15_km2]);
+    const area = frames.map((f) => [f.t_min, river ? f.out_of_bank15_km2 : f.flooded15_km2]);
     const axis = {
       type: 'value' as const,
       min: 0,
       max: total,
-      interval: 60,
+      interval: total > 720 ? 360 : 60,
       axisLabel: { formatter: (v: number) => `${v / 60}h`, color: '#94a3b8', fontSize: 10 },
       axisTick: { show: false },
       axisLine: { lineStyle: { color: '#cbd5e1' } },
@@ -43,16 +45,18 @@ export default function Timeline({
         { ...axis, gridIndex: 1 },
       ],
       yAxis: [
-        { gridIndex: 0, type: 'value', name: 'Rainfall intensity (mm/h)', nameLocation: 'end', nameGap: 6, nameTextStyle: { align: 'left', fontSize: 10, color: '#475569', padding: [0, 0, 0, -36] }, splitNumber: tall ? 3 : 1, axisLabel: { fontSize: 9, color: '#94a3b8' }, splitLine: { lineStyle: { color: '#eef2f7' } } },
-        { gridIndex: 1, type: 'value', name: 'Area flooded 15 cm or deeper (km²)', nameLocation: 'end', nameGap: 6, nameTextStyle: { align: 'left', fontSize: 10, color: '#475569', padding: [0, 0, 0, -36] }, splitNumber: tall ? 3 : 1, axisLabel: { fontSize: 9, color: '#94a3b8' }, splitLine: { lineStyle: { color: '#eef2f7' } } },
+        { gridIndex: 0, type: 'value', name: river ? 'Ravi flow, dummy (cusecs)' : 'Rainfall intensity (mm/h)', nameLocation: 'end', nameGap: 6, nameTextStyle: { align: 'left', fontSize: 10, color: '#475569', padding: [0, 0, 0, -36] }, splitNumber: tall ? 3 : 1, axisLabel: { fontSize: 9, color: '#94a3b8' }, splitLine: { lineStyle: { color: '#eef2f7' } } },
+        { gridIndex: 1, type: 'value', name: river ? 'Out of bank, 15 cm or deeper (km²)' : 'Area flooded 15 cm or deeper (km²)', nameLocation: 'end', nameGap: 6, nameTextStyle: { align: 'left', fontSize: 10, color: '#475569', padding: [0, 0, 0, -36] }, splitNumber: tall ? 3 : 1, axisLabel: { fontSize: 9, color: '#94a3b8' }, splitLine: { lineStyle: { color: '#eef2f7' } } },
       ],
       tooltip: { trigger: 'axis', axisPointer: { type: 'line' }, valueFormatter: (v) => (typeof v === 'number' ? v.toFixed(1) : String(v)) },
       series: [
-        { type: 'bar', xAxisIndex: 0, yAxisIndex: 0, data: bars, barWidth: '70%', itemStyle: { color: '#3b82f6' }, name: 'mm/h', markLine: cursor },
+        river
+          ? { type: 'line', xAxisIndex: 0, yAxisIndex: 0, data: flow, showSymbol: false, smooth: true, lineStyle: { color: '#b45309', width: 1.8 }, areaStyle: { color: 'rgba(217,119,6,.14)' }, name: 'cusecs', markLine: cursor }
+          : { type: 'bar', xAxisIndex: 0, yAxisIndex: 0, data: bars, barWidth: '70%', itemStyle: { color: '#3b82f6' }, name: 'mm/h', markLine: cursor },
         { type: 'line', xAxisIndex: 1, yAxisIndex: 1, data: area, showSymbol: false, smooth: true, lineStyle: { color: '#2563eb', width: 1.6 }, areaStyle: { color: 'rgba(59,130,246,.12)' }, name: 'km²', markLine: cursor },
       ],
     };
-  }, [storm, frames, tMin, total, tall]);
+  }, [storm, frames, tMin, total, tall, river]);
 
   return (
     <ReactECharts

@@ -77,10 +77,10 @@ const GROUPS: { title: string; note: string; tone: string; rows: Row[] }[] = [
       },
       {
         data: 'Ravi river: discharges, cross-sections, past floods',
-        why: 'Needed for the riverine flood model ("Coming soon").',
+        why: 'Needed to turn the riverine view from dummy flows into a real river flood model.',
         source: 'Punjab Irrigation Department',
-        status: 'Missing',
-        now: 'Riverine flooding is not modelled.',
+        status: 'Partial',
+        now: 'Riverine view runs on dummy flows and an OSM centreline; no surveyed channel or bunds.',
       },
     ],
   },

@@ -48,7 +48,7 @@ interface AreasFile {
 
 type Chip = 'flow' | 'hazard' | 'natural' | 'people' | 'satellite' | 'ground' | 'realistic' | 'lightning' | 'photos' | 'zones' | 'depth' | 'drops' | 'traffic';
 
-type Tab = 'example' | 'mine' | 'draw' | 'alerts' | 'data';
+type Tab = 'example' | 'mine' | 'draw' | 'alerts' | 'data' | 'river';
 
 const TERRAIN: LayerConfig = { id: 'gem15_terrain', name: 'GEM-15', group: 'Terrain', path: 'data/terrain/{z}/{x}/{y}.png', metaPath: 'data/terrain/terrain.json', type: 'raster-dem', units: 'm', source: 'GEM-15', data_date: null, status: 'verified', crs: 'EPSG:3857 tiles', defaultOn: true } as unknown as LayerConfig;
 const DISTRICT_BOUNDS: [[number, number], [number, number]] = [[74.0, 31.2], [74.655, 31.715]];
@@ -66,7 +66,8 @@ export default function StormView() {
   const [tab, setTab] = useState<Tab>('example');
   // on a phone the panels start folded away so the whole district is visible
   const [dropCount, setDropCount] = useState(6000);
-  const [floodType, setFloodType] = useState<'flash' | 'river'>('flash');
+  const [floodType, setFloodTypeRaw] = useState<'flash' | 'river'>('flash');
+  const lastPick = useRef<{ flash: string; river: string }>({ flash: 'd10_3h', river: 'ravi_mid' });
   const [cmp, setCmp] = useState<CompareState>({ a: 'S1', b: 'S2', showMap: false });
   const [diffCanvas, setDiffCanvas] = useState<HTMLCanvasElement | null>(null);
   // default look: plain light map, 3D terrain and buildings, tilted (the 'Realistic' view)
@@ -82,6 +83,16 @@ export default function StormView() {
   const [canvasVersion, setCanvasVersion] = useState(0);
   const [alertSub, setAlertSub] = useState<'areas' | 'crossings' | 'lead'>('areas');
   const toggle = (c: Chip) => setChips((s) => ({ ...s, [c]: !s[c] }));
+  const setFloodType = (t: 'flash' | 'river') => {
+    if (t === floodType) return;
+    lastPick.current[floodType] = stormId;
+    setFloodTypeRaw(t);
+    setStormId(lastPick.current[t]);
+    setPlaying(false);
+    setTab(t === 'river' ? 'river' : 'example');
+    setSpeed(t === 'river' ? 60 : 10);
+    setPick(null);
+  };
 
   /* ---- data ---- */
   useEffect(() => {
@@ -99,9 +110,10 @@ export default function StormView() {
 
   const storm = index?.storms.find((s) => s.id === stormId) ?? null;
   const total = (storm?.sim_hours ?? 6) * 60;
-  const fIdx = Math.min(Math.floor(tMin / 5), (stats?.frames.length ?? 1) - 1);
+  const fIdx = Math.min(Math.floor(tMin / (stats?.frame_minutes ?? 5)), (stats?.frames.length ?? 1) - 1);
   const fNow = stats?.frames[Math.max(0, fIdx)];
-  const rainNow = storm ? (storm.hyeto[Math.floor(tMin / storm.block_min)] ?? 0) * (60 / storm.block_min) : 0;
+  const isRiver = floodType === 'river';
+  const rainNow = isRiver ? 0 : storm ? (storm.hyeto[Math.floor(tMin / storm.block_min)] ?? 0) * (60 / storm.block_min) : 0;
 
   /* ---- playback clock ---- */
   useEffect(() => {
@@ -413,7 +425,7 @@ export default function StormView() {
       const j = Math.floor(latToPx(pick.lat, z) - latToPx(stats.grid.coordinates[0][1], z));
       peak = peakArr.current.a[j * nx + i] / 100;
     }
-    return { kind: pick.kind, depthM: w ? w.d : null, speedMs: w ? w.v : null, peakM: peak, when: `${fmtT(tMin)} since the rain began`, source: storm.name };
+    return { kind: pick.kind, depthM: w ? w.d : null, speedMs: w ? w.v : null, peakM: peak, when: `${fmtT(tMin)} since the ${isRiver ? 'river began to rise' : 'rain began'}`, source: storm.name };
   })();
   // a small pin where the person clicked
   useEffect(() => {
@@ -482,6 +494,7 @@ export default function StormView() {
 
   const examples = index?.storms.filter((s) => s.group === 'example') ?? [];
   const project = index?.storms.filter((s) => s.group === 'project') ?? [];
+  const rivers = index?.storms.filter((s) => s.group === 'river') ?? [];
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-800">
@@ -491,7 +504,7 @@ export default function StormView() {
         <div className="flex min-h-[72vh] flex-col gap-2 lg:order-2 lg:min-h-0">
           <div className="relative min-h-[60vh] flex-1 overflow-hidden rounded-lg shadow lg:min-h-0">
             <StormMap
-              canvas={floodType === 'river' ? null : testLive ? test.canvas : diffCanvas ?? zoneCanvas ?? (chips.depth ? canvas : null)}
+              canvas={testLive && !isRiver ? test.canvas : diffCanvas ?? zoneCanvas ?? (chips.depth ? canvas : null)}
               coordinates={testLive && test.domain ? test.domain.coordinates : stats?.grid.coordinates ?? null}
               canvasVersion={canvasVersion + testVersion}
               padding={padding}
@@ -522,16 +535,16 @@ export default function StormView() {
               }}
             />
             {pickInfo && <DepthCard info={pickInfo} onClose={() => setPick(null)} />}
-            <RainSky rateMmH={testLive ? 0 : playing || tMin > 0 ? rainNow : 0} lightning={chips.lightning && !lowPower} wetness={testLive || !storm ? 0 : wetness(storm, tMin)} lowPower={lowPower} />
+            <RainSky rateMmH={testLive || isRiver ? 0 : playing || tMin > 0 ? rainNow : 0} lightning={chips.lightning && !lowPower} wetness={testLive || !storm || isRiver ? 0 : wetness(storm, tMin)} lowPower={lowPower} />
             {/* always visible on the map: what this is, and how long the storm has been running */}
             <div className="pointer-events-none absolute left-2 top-2 z-10 flex flex-col items-start gap-1">
               <span className="rounded bg-rose-700/90 px-2 py-0.5 text-[10px] font-semibold text-white shadow">DEMO – Uncalibrated, not for decisions or emergency use</span>
             </div>
             {!testLive && storm && (
               <div className="pointer-events-none absolute right-2 top-2 z-10 rounded-lg bg-slate-900/85 px-3 py-1.5 text-white shadow-lg">
-                <p className="text-[10px] uppercase tracking-wide text-slate-300">Time since the rain began</p>
+                <p className="text-[10px] uppercase tracking-wide text-slate-300">{isRiver ? 'Time since the river began to rise' : 'Time since the rain began'}</p>
                 <p className="text-[20px] font-semibold leading-none tabular-nums">{Math.floor(tMin / 60)}:{String(Math.floor(tMin % 60)).padStart(2, '0')} <span className="text-[11px] font-normal text-slate-300">h:min · {clock(startH, tMin)}</span></p>
-                <p className="mt-0.5 text-[10px] text-slate-300">{rainNow > 0 ? `Raining ${rainNow.toFixed(0)} mm/h` : tMin >= storm.duration_h * 60 ? 'Rain has stopped' : 'Not raining'}</p>
+                <p className="mt-0.5 text-[10px] text-slate-300">{isRiver ? `Ravi ${fNow?.inflow_m3s != null ? Math.round(fNow.inflow_m3s * 35.315).toLocaleString('en-US') : '—'} cusecs (dummy)` : rainNow > 0 ? `Raining ${rainNow.toFixed(0)} mm/h` : tMin >= storm.duration_h * 60 ? 'Rain has stopped' : 'Not raining'}</p>
               </div>
             )}
             {test.ring.length >= 3 && !test.drawing && (
@@ -548,12 +561,12 @@ export default function StormView() {
               <button aria-label={playing ? 'Pause' : 'Play'} onClick={() => { if (tMin >= total) setTMin(0); setPlaying((p) => !p); }} className="flex h-7 w-7 items-center justify-center rounded-full bg-blue-600 text-white shadow disabled:opacity-40" disabled={!stats}>
                 {playing ? '❚❚' : '▶'}
               </button>
-              {[5, 10, 20].map((s) => (
+              {(isRiver ? [30, 60, 120] : [5, 10, 20]).map((s) => (
                 <ChipBtn key={s} on={speed === s} onClick={() => setSpeed(s)}>{s} min/s</ChipBtn>
               ))}
               <span className="mx-1 h-4 w-px bg-slate-200" />
               <ChipBtn on={chips.depth} onClick={() => toggle('depth')} title="The modelled water depth on the ground">Water depth</ChipBtn>
-          <ChipBtn on={chips.drops} onClick={() => toggle('drops')} title="Live raindrops: each drop falls with the rain and then moves with the modelled water, downhill to where it collects">Raindrops (live flow)</ChipBtn>
+          {!isRiver && <ChipBtn on={chips.drops} onClick={() => toggle('drops')} title="Live raindrops: each drop falls with the rain and then moves with the modelled water, downhill to where it collects">Raindrops (live flow)</ChipBtn>}
           {chips.drops && (
             <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] text-amber-800" title="The saved model frames have water speed but not its direction; the direction is worked out from the slope of the modelled water surface.">direction from water-surface slope</span>
           )}
@@ -566,7 +579,6 @@ export default function StormView() {
             </label>
           )}
           <ChipBtn on={chips.flow} onClick={() => toggle('flow')}>Flow</ChipBtn>
-              <ChipBtn on={false} disabled title="Ravi river inflow is not in these rain-only runs (next model step)">River overflow</ChipBtn>
               <ChipBtn on={chips.hazard} onClick={() => toggle('hazard')}>Hazard</ChipBtn>
               <ChipBtn on={chips.zones} onClick={() => toggle('zones')} title="Where the water collects: the deepest water anywhere during the whole storm, with the 10 deepest pools labelled">Where water collects</ChipBtn>
               <ChipBtn on={chips.natural} onClick={() => toggle('natural')}>Natural water</ChipBtn>
@@ -588,7 +600,7 @@ export default function StormView() {
               </label>
               <ChipBtn on={chips.ground} onClick={() => toggle('ground')}>Ground</ChipBtn>
               <ChipBtn on={chips.realistic} onClick={toggleRealistic} title="3D ground and buildings. Click again to go back to your previous view.">Realistic</ChipBtn>
-              <ChipBtn on={chips.lightning} onClick={() => toggle('lightning')}>Lightning</ChipBtn>
+              {!isRiver && <ChipBtn on={chips.lightning} onClick={() => toggle('lightning')}>Lightning</ChipBtn>}
               <ChipBtn on={chips.traffic} onClick={() => toggle('traffic')} title="Illustrative cartoon traffic on the drivable roads (zoom in to see it). Moves with Play and stops with Pause. Not real or live.">Traffic</ChipBtn>
               <span className="ml-auto" />
               <button onClick={() => { fitDistrict(chips.realistic ? 50 : 0); }} className="rounded-full border border-slate-400 bg-white px-3 py-1 text-[11px] font-medium text-slate-800" title="Back to the whole of Lahore District">⌂ Full Lahore</button>
@@ -607,16 +619,10 @@ export default function StormView() {
         <p className="mt-1 rounded border border-rose-300 bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-800">DEMO – Uncalibrated, not for decisions or emergency use · <a href="#make-it-real" className="underline">What would make it real?</a></p>
         <div className="mt-1.5 flex gap-1 text-[11px]" role="group" aria-label="Flood type">
           <button onClick={() => setFloodType('flash')} aria-pressed={floodType === 'flash'} className={`flex-1 rounded border px-1.5 py-1 ${floodType === 'flash' ? 'border-blue-500 bg-blue-50 font-medium text-blue-800' : 'border-slate-300 text-slate-600'}`}>Flash flood (rain)</button>
-          <button onClick={() => setFloodType('river')} aria-pressed={floodType === 'river'} className={`flex-1 rounded border px-1.5 py-1 ${floodType === 'river' ? 'border-amber-500 bg-amber-50 font-medium text-amber-800' : 'border-slate-300 text-slate-600'}`}>Riverine (Ravi) · Coming soon</button>
+          <button onClick={() => setFloodType('river')} aria-pressed={floodType === 'river'} className={`flex-1 rounded border px-1.5 py-1 ${floodType === 'river' ? 'border-amber-500 bg-amber-50 font-medium text-amber-800' : 'border-slate-300 text-slate-600'}`}>Riverine (Ravi)</button>
         </div>
-        {floodType === 'river' && (
-          <div className="mt-2 rounded border border-amber-300 bg-amber-50 p-2 text-[11px] leading-snug text-amber-900">
-            <p className="font-semibold">Riverine flooding — Coming soon</p>
-            <p className="mt-1">No river flood results are shown, because the river model is not ready. It needs: Ravi inflow hydrographs (e.g. Aug 2025: 219,770 cusecs at Shahdara), surveyed channel and flood bunds, and a check against the Sentinel-1 flood map. Switch back to <button className="underline" onClick={() => setFloodType('flash')}>Flash flood</button> to see the rain results.</p>
-          </div>
-        )}
         <div role="tablist" className="mt-2 flex gap-2.5 border-b border-slate-200 text-[12px]">
-          {([['example', 'Storms'], ['mine', 'Compare'], ['draw', 'Your rain'], ['alerts', 'Alerts'], ['data', 'About data']] as const).map(([k, l]) => (
+          {(isRiver ? ([['river', 'Ravi floods'], ['alerts', 'Alerts'], ['data', 'About data']] as const) : ([['example', 'Storms'], ['mine', 'Compare'], ['draw', 'Your rain'], ['alerts', 'Alerts'], ['data', 'About data']] as const)).map(([k, l]) => (
             <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`-mb-px border-b-2 pb-1.5 ${tab === k ? 'border-slate-900 font-medium text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>{l}</button>
           ))}
         </div>
@@ -638,6 +644,18 @@ export default function StormView() {
           </div>
         )}
 
+        {tab === 'river' && (
+          <div className="mt-2 space-y-1.5">
+            <p className="rounded border border-amber-300 bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-900">DUMMY river flows — illustrative, not measured or design floods</p>
+            {rivers.map((s) => (
+              <button key={s.id} onClick={() => { setStormId(s.id); setPlaying(false); }} className={`block w-full rounded-md border px-2.5 py-1.5 text-left ${s.id === stormId ? 'border-amber-500 ring-1 ring-amber-400' : 'border-slate-200 hover:border-slate-300'}`}>
+                <span className="block text-[12px] text-slate-900">{s.name}</span>
+                <span className="block text-[10px] text-slate-500">Peak {(s.peak_cusecs ?? 0).toLocaleString('en-US')} cusecs ({(s.peak_m3s ?? 0).toLocaleString('en-US')} m³/s) · {s.sim_hours} h{!s.has_results && ' · not simulated yet'}</span>
+              </button>
+            ))}
+            <p className="pt-1 text-[11px] leading-snug text-slate-500">The Ravi enters at the north-east edge of the model and its flow rises to the peak at 12 h, then falls. Water stays in the river at first, then spills over the banks. No rain. Embankment breaches, barrages and drain backflow are not modelled. For scale: Aug 2025 peak at Shahdara was about 2.2 lakh cusecs (reported).</p>
+          </div>
+        )}
         {tab === 'data' && <InputsTab />}
         {tab === 'draw' && (
           <div className="mt-2 text-[12px]">
@@ -655,7 +673,7 @@ export default function StormView() {
             <p className="pt-1 text-[11px] text-slate-500">
               Add your own scenario: <button className="underline" onClick={() => setTab('draw')}>draw an area and choose the rain</button>.
             </p>
-            {index && <CompareTab storms={index.storms} build={BUILD} value={cmp} onChange={setCmp} />}
+            {index && <CompareTab storms={index.storms.filter((x) => x.group !== 'river')} build={BUILD} value={cmp} onChange={setCmp} />}
           </div>
         )}
 
@@ -673,9 +691,18 @@ export default function StormView() {
         <aside className="overflow-y-auto rounded-lg bg-white p-3 text-[11px] shadow lg:order-3">
         <p className="text-[15px] font-semibold text-slate-900">{fmtT(tMin)} <span className="text-[11px] font-normal text-slate-500">{clock(startH, tMin)}</span></p>
         {testLive && <p className="mt-1 rounded bg-sky-50 p-1 text-[10px] text-sky-800">Map shows your rain test. These numbers are for the city-wide storm.</p>}
-        <Stat label="Raining now" v={rainNow.toFixed(1)} u="mm/h" />
-        <Stat label="Rain so far" v={storm ? cumRain(storm, tMin).toFixed(0) : '—'} u="mm" />
-        <Stat label="Flooded ≥ 15 cm" v={fNow ? fNow.flooded15_km2.toFixed(1) : '—'} u="km²" />
+        {isRiver ? (
+          <>
+            <Stat label="Ravi flow now (dummy)" v={fNow?.inflow_m3s != null ? Math.round(fNow.inflow_m3s * 35.315).toLocaleString('en-US') : '—'} u="cusecs" />
+            <Stat label="Water ≥ 15 cm, with river" v={fNow ? fNow.flooded15_km2.toFixed(1) : '—'} u="km²" />
+          </>
+        ) : (
+          <>
+            <Stat label="Raining now" v={rainNow.toFixed(1)} u="mm/h" />
+            <Stat label="Rain so far" v={storm ? cumRain(storm, tMin).toFixed(0) : '—'} u="mm" />
+            <Stat label="Flooded ≥ 15 cm" v={fNow ? fNow.flooded15_km2.toFixed(1) : '—'} u="km²" />
+          </>
+        )}
         <Stat label="Deep water ≥ 50 cm" v={fNow ? fNow.deep50_km2.toFixed(2) : '—'} u="km²" />
         <Stat label="Out of bank ≥ 15 cm" v={fNow ? fNow.out_of_bank15_km2.toFixed(1) : '—'} u="km²" />
         {fNow?.built15_km2 != null && <Stat label="Built-up ground ≥ 15 cm" v={fNow.built15_km2.toFixed(1)} u="km²" />}
@@ -702,14 +729,14 @@ export default function StormView() {
       {/* ---------- below the map: chart and details (scroll down) ---------- */}
       <section id="details" className="space-y-2 px-2 pb-6">
         <div className="rounded-lg bg-white p-3 shadow">
-          <p className="mb-1 text-[13px] font-semibold text-slate-900">Rain and flooded area over time <span className="text-[11px] font-normal text-slate-500">— click the chart to jump to that moment</span></p>
+          <p className="mb-1 text-[13px] font-semibold text-slate-900">{isRiver ? 'Ravi flow (dummy) and flooded area over time' : 'Rain and flooded area over time'} <span className="text-[11px] font-normal text-slate-500">— click the chart to jump to that moment</span></p>
           {storm && stats ? (
             <Timeline storm={storm} frames={stats.frames} tMin={tMin} onSeek={(t) => { setTMin(t); }} tall />
           ) : (
-            <p className="py-6 text-center text-sm text-slate-500">{storm && !storm.has_results ? 'This storm has not been simulated yet — Data not available.' : 'Loading…'}</p>
+            <p className="py-6 text-center text-sm text-slate-500">{storm && !storm.has_results ? isRiver ? 'This river scenario is still being simulated — check back soon.' : 'This storm has not been simulated yet — Data not available.' : 'Loading…'}</p>
           )}
         </div>
-        {storm && stats && <DetailsTable stats={stats} startH={startH} onSeek={(t) => { setTMin(t); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />}
+        {storm && stats && <DetailsTable river={isRiver} stats={stats} startH={startH} onSeek={(t) => { setTMin(t); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />}
         <p className="px-1 text-[10px] leading-snug text-slate-500">
           Uncalibrated design storms on a {stats ? stats.grid.dx_m.toFixed(0) : '33'} m grid over GEM-15 terrain (Google, CC-BY 4.0); land cover ESA WorldCover 2021 (CC-BY 4.0); buildings Overture Maps (Google, Microsoft, OSM) — height from OSM where mapped (under 1%), others drawn at 6 m, not measured; trees from ESA WorldCover; boundary: Lahore District. Not a forecast or warning service.
           {stats && ` Mass balance error ${stats.mass_balance.error_pct}%.`}
@@ -838,7 +865,7 @@ function AlertsTab({ areas, onFocus, sub, setSub }: { areas: AreasFile | null; o
 }
 
 /** Every 30 minutes of the run in one table; click a row to see that moment on the map. */
-function DetailsTable({ stats, startH, onSeek }: { stats: StormStats; startH: number; onSeek: (t: number) => void }) {
+function DetailsTable({ stats, startH, onSeek, river = false }: { stats: StormStats; startH: number; onSeek: (t: number) => void; river?: boolean }) {
   const rows = stats.frames.filter((f) => f.t_min % 30 === 0);
   return (
     <div className="overflow-x-auto rounded-lg bg-white p-3 shadow">
@@ -846,7 +873,7 @@ function DetailsTable({ stats, startH, onSeek }: { stats: StormStats; startH: nu
       <table className="w-full min-w-[720px] text-[11px]">
         <thead>
           <tr className="border-b border-slate-200 text-left text-slate-500">
-            <th className="py-1 font-normal">Time</th><th className="font-normal">Clock</th><th className="text-right font-normal">Rain (mm/h)</th><th className="text-right font-normal">Rain so far (mm)</th>
+            <th className="py-1 font-normal">Time</th><th className="font-normal">Clock</th>{river ? <th className="text-right font-normal">Ravi flow, dummy (cusecs)</th> : <><th className="text-right font-normal">Rain (mm/h)</th><th className="text-right font-normal">Rain so far (mm)</th></>}
             <th className="text-right font-normal">Flooded ≥ 15 cm (km²)</th><th className="text-right font-normal">Built-up ≥ 15 cm (km²)</th><th className="text-right font-normal">Deep ≥ 50 cm (km²)</th>
             <th className="text-right font-normal">Deepest (m)</th><th className="text-right font-normal">Unsafe for people, H3+ (km²)</th>
           </tr>
@@ -855,7 +882,7 @@ function DetailsTable({ stats, startH, onSeek }: { stats: StormStats; startH: nu
           {rows.map((f) => (
             <tr key={f.t_min} onClick={() => onSeek(f.t_min)} className="cursor-pointer border-b border-slate-100 hover:bg-sky-50">
               <td className="py-1">{fmtT(f.t_min)}</td><td>{clock(startH, f.t_min)}</td>
-              <td className="text-right">{f.rain_mm_h.toFixed(1)}</td><td className="text-right">{f.rain_so_far_mm.toFixed(0)}</td>
+              {river ? <td className="text-right">{Math.round((f.inflow_m3s ?? 0) * 35.315).toLocaleString('en-US')}</td> : <><td className="text-right">{f.rain_mm_h.toFixed(1)}</td><td className="text-right">{f.rain_so_far_mm.toFixed(0)}</td></>}
               <td className="text-right">{f.flooded15_km2.toFixed(1)}</td><td className="text-right">{(f.built15_km2 ?? 0).toFixed(1)}</td>
               <td className="text-right">{f.deep50_km2.toFixed(2)}</td><td className="text-right">{f.deepest_m.toFixed(1)}</td>
               <td className="text-right">{(f.h3_km2 + f.h4_km2 + f.h5_km2 + f.h6_km2).toFixed(2)}</td>

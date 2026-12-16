@@ -147,13 +147,13 @@ export function depthCode(m: number): number {
   return Math.min(255, 200 + Math.round((cm - 200) / 10));
 }
 
-function writeRaw(file: string, w: number, h: number, rgba: Buffer) {
+export function writeRaw(file: string, w: number, h: number, rgba: Buffer) {
   const png = new PNG({ width: w, height: h, colorType: 6 });
   rgba.copy(png.data);
   fs.writeFileSync(file, PNG.sync.write(png, { deflateLevel: 9, colorType: 2, inputHasAlpha: true }));
 }
 
-function writePng(file: string, w: number, h: number, fill: (o: number, k: number, d: Buffer) => void) {
+export function writePng(file: string, w: number, h: number, fill: (o: number, k: number, d: Buffer) => void) {
   const png = new PNG({ width: w, height: h, colorType: 6 });
   for (let k = 0; k < w * h; k++) fill(k * 4, k, png.data);
   // RGB, no alpha: the browser never premultiplies, so the codes decode exactly
@@ -174,6 +174,10 @@ interface Units {
   };
 }
 let UNITS: Units;
+/** load the locality / tehsil / population grids for writeAreas (riverine runs use this too) */
+export function useUnits(z: number, N: number) { UNITS = loadUnits(z, N); }
+/** locality index of every grid cell (65535 = none), after useUnits */
+export function unitsLoc(): Uint16Array { return UNITS.loc; }
 function loadUnits(z: number, N: number): Units {
   const c = (f: string) => path.join(ROOT, `scripts/citysim/cache/${f}_z${z}`);
   const buf = (f: string) => fs.readFileSync(c(f) + '.bin');
@@ -227,10 +231,12 @@ function distanceTo(safe: Uint8Array, nx: number, ny: number, dx: number): Float
 const RESPONSE = { heed: [0.3, 0.5, 0.7], delay_min: [5, 40], walk_m_s: 1.0 };
 const LEADS = [0, 15, 30, 60];
 
-function writeAreas(
+export function writeAreas(
   out: string, z: number, g: Grid, mask: Uint8Array, lc: Uint8Array, maxD: Float32Array,
   first15: Uint16Array, first50: Uint16Array, nFrames: number,
   perFrame: { b15: Map<number, number>; b50: Map<number, number> }[],
+  frameMin = 5,
+  crossingNote = 'A crossing counts as cut when the model water in its cell reaches 0.3 m. Deck and bank heights are not known; river inflow is not in these rain-only runs.',
 ) {
   const N = g.nx * g.ny;
   const cellHa = (g.dx * g.dx) / 1e4;
@@ -256,9 +262,9 @@ function writeAreas(
     let tSevere: number | null = null, tWarn: number | null = null, tWatch: number | null = null;
     for (let f = 0; f < nFrames; f++) {
       const s15 = perFrame[f].b15.get(u) ?? 0, s50 = perFrame[f].b50.get(u) ?? 0;
-      if (tSevere === null && s50 / B >= 0.015 && s50 * cellHa >= 1) tSevere = f * 5;
-      if (tWarn === null && s15 / B >= 0.015 && s15 * cellHa >= 1) tWarn = f * 5;
-      if (tWatch === null && s15 / B >= 0.01 && s15 * cellHa >= 1) tWatch = f * 5;
+      if (tSevere === null && s50 / B >= 0.015 && s50 * cellHa >= 1) tSevere = f * frameMin;
+      if (tWarn === null && s15 / B >= 0.015 && s15 * cellHa >= 1) tWarn = f * frameMin;
+      if (tWatch === null && s15 / B >= 0.01 && s15 * cellHa >= 1) tWatch = f * frameMin;
     }
     if (tSevere !== null) level = 'severe';
     else if (tWarn !== null) level = 'warning';
@@ -329,7 +335,7 @@ function writeAreas(
     rule: 'Levels: share of the locality\'s built-up ground (ESA WorldCover) under water — severe: 1.5% at 50 cm or more; warning: 1.5% at 15 cm; watch: 1% at 15 cm; each needs at least 1 hectare. Times are the first 5-minute frame at that level. People: WorldPop 2020 count in cells that reach 15 cm.',
     areas, tehsils,
     lead_time: { response: RESPONSE, note: 'Ranges are three assumed settings (30%, 50%, 70% of people act on the warning), leaving after a delay spread evenly over 5-40 minutes, walking at 1 m/s to the nearest ground that stays under 15 cm, before water reaches 50 cm. How people in Lahore actually respond is not measured here.', by_lead: lead },
-    crossings: { rule: 'A crossing counts as cut when the model water in its cell reaches 0.3 m. Deck and bank heights are not known; river inflow is not in these rain-only runs.', source: UNITS.meta.sources.crossings, items: crossings },
+    crossings: { rule: crossingNote, source: UNITS.meta.sources.crossings, items: crossings },
   }));
 }
 
@@ -363,7 +369,8 @@ function main() {
   }
 
   UNITS = loadUnits(z, N);
-  const list = which === 'all' ? STORMS : STORMS.filter((s) => s.id === which);
+  const rainOnly = STORMS.filter((s) => s.group !== 'river'); // riverine scenarios run in scripts/riversim/run.ts
+  const list = which === 'all' ? rainOnly : rainOnly.filter((s) => s.id === which);
   if (!list.length) throw new Error(`unknown storm ${which}`);
   const cellKm2 = (g.dx * g.dx) / 1e6;
   for (const storm of list) {
@@ -467,4 +474,4 @@ function main() {
   }
 }
 
-if (process.argv[1]?.endsWith('run.ts')) main();
+if (/citysim[\/]run.ts$/.test(process.argv[1] ?? '')) main();

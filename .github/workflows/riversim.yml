@@ -1,0 +1,67 @@
+name: Ravi riverine floods (dummy discharges)
+
+# Runs the three dummy Ravi scenarios in scripts/citysim/storms.mjs (group 'river')
+# with scripts/riversim/run.ts on the ~33 m city grid. Each goes to its own branch,
+# storm-<id>; the deploy workflow copies them into the site.
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenarios:
+        description: 'Scenario ids (JSON list)'
+        default: '["ravi_low","ravi_mid","ravi_ext"]'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/riversim/**'
+      - 'public/data/river/**'
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        id: ${{ fromJSON(github.event.inputs.scenarios || '["ravi_low","ravi_mid","ravi_ext"]') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: data-raw
+          path: raw
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install rasterio shapely scipy numpy affine
+      - name: Build the model inputs
+        run: python scripts/citysim/prepare_inputs.py raw 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Simulate ${{ matrix.id }}
+        run: npx tsx scripts/riversim/run.ts ${{ matrix.id }} 12
+      - name: Commit results to storm-${{ matrix.id }}
+        run: |
+          cd public/data/storms/${{ matrix.id }}
+          git init -q -b storm-${{ matrix.id }}
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "Ravi dummy flood ${{ matrix.id }} ($(date -u +%Y-%m-%dT%H:%MZ))"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" storm-${{ matrix.id }}
+
+  publish:
+    needs: run
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh workflow run deploy.yml -R ${{ github.repository }} --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}

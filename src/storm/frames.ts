@@ -13,6 +13,8 @@ export interface StormFrameStats {
   t_min: number;
   rain_mm_h: number;
   rain_so_far_mm: number;
+  /** river runs: inflow discharge (m³/s) */
+  inflow_m3s?: number;
   flooded15_km2: number;
   deep50_km2: number;
   out_of_bank15_km2: number;
@@ -26,7 +28,12 @@ export interface StormFrameStats {
 
 export interface StormDef {
   id: string;
-  group: 'example' | 'project';
+  group: 'example' | 'project' | 'river';
+  /** river scenarios (dummy): inflow hydrograph */
+  dummy?: boolean;
+  peak_cusecs?: number;
+  peak_m3s?: number;
+  hydro?: { t_h: number[]; q_m3s: number[] };
   name: string;
   rp?: number;
   duration_h: number;
@@ -46,6 +53,7 @@ export interface StormIndex {
 }
 
 export interface StormStats {
+  river?: { inflow_cells: number; channel_rule: string; note: string };
   storm: StormDef;
   grid: { z: number; nx: number; ny: number; dx_m: number; coordinates: [number, number][] };
   frame_minutes: number;

@@ -56,6 +56,8 @@ export interface SimInput {
   cnGrid?: Uint8Array;
   /** optional per-cell Manning's n; overrides `manning` */
   manningGrid?: Float32Array;
+  /** optional river inflow: discharge Q (m³/s, piecewise linear in time) spread evenly over these cells */
+  inflow?: { cells: Int32Array; tSec: number[]; q: number[] };
 }
 
 export interface SimStats {
@@ -64,6 +66,7 @@ export interface SimStats {
   effectiveRainVolume: number; // m³ that became runoff
   storedVolume: number; // m³ on the ground now
   outflowVolume: number; // m³ that left the domain
+  inflowVolume: number; // m³ that came in from the river inflow
   wetCells1cm: number;
   wetCells3cm: number;
   maxDepth: number;
@@ -99,6 +102,7 @@ export class LocalInertial {
   private rainVol = 0;
   private effVol = 0;
   private outVol = 0;
+  private inVol = 0;
   private rainCells = 0;
   private lastDt = 0;
   private readonly wall: Uint8Array;
@@ -144,7 +148,23 @@ export class LocalInertial {
         if (j > j1) j1 = j;
       }
     }
+    if (input.inflow) for (const k of input.inflow.cells) {
+      const j = (k / nx) | 0, i = k - j * nx;
+      if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j;
+    }
     this.bi0 = i0; this.bi1 = i1; this.bj0 = j0; this.bj1 = j1;
+  }
+
+  /** river inflow discharge (m³/s) at time t */
+  inflowQ(t: number): number {
+    const f = this.inp.inflow;
+    if (!f || !f.tSec.length) return 0;
+    const T = f.tSec, Q = f.q;
+    if (t <= T[0]) return Q[0];
+    if (t >= T[T.length - 1]) return Q[Q.length - 1];
+    let i = 0;
+    while (i + 1 < T.length && T[i + 1] < t) i++;
+    return Q[i] + ((Q[i + 1] - Q[i]) * (t - T[i])) / (T[i + 1] - T[i]);
   }
 
   /** cumulative storm depth (mm, before any per-cell weight) at time t */
@@ -324,6 +344,20 @@ export class LocalInertial {
         }
       }
     }
+    // river inflow, spread evenly over its cells
+    const fin = this.inp.inflow;
+    if (fin && fin.cells.length) {
+      const Q = this.inflowQ(this.t + dt / 2);
+      if (Q > 0) {
+        const add = (Q * dt) / (fin.cells.length * dx * dx);
+        for (const k of fin.cells) {
+          h[k] += add;
+          const j = (k / nx) | 0, i = k - j * nx;
+          if (i < wi0) wi0 = i; if (i > wi1) wi1 = i; if (j < wj0) wj0 = j; if (j > wj1) wj1 = j;
+        }
+        this.inVol += Q * dt;
+      }
+    }
     this.bi0 = wi0; this.bi1 = wi1; this.bj0 = wj0; this.bj1 = wj1;
     // outflow across the four edges
     let o = 0;
@@ -381,6 +415,7 @@ export class LocalInertial {
       effectiveRainVolume: this.effVol,
       storedVolume: stored * dx * dx,
       outflowVolume: this.outVol,
+      inflowVolume: this.inVol,
       wetCells1cm: w1,
       wetCells3cm: w3,
       maxDepth: maxD,

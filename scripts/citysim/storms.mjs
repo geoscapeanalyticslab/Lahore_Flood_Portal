@@ -58,3 +58,27 @@ export const STORMS = [
   total_mm: Math.round(s.hyeto.reduce((a, b) => a + b, 0) * 10) / 10,
   sim_hours: Math.max(6, s.duration_h + 3),
 }));
+
+// ---- Riverine (Ravi) scenarios: DUMMY river discharges until real gauge data arrive ----
+// Upstream inflow hydrograph: base flow, rising to the peak in 12 h, falling over the next 36 h.
+// Peaks are round illustrative numbers (cusecs → m³/s ÷ 35.315); not measured or design floods.
+const CUSEC = 0.0283168;
+function riverHydro(peakCusecs) {
+  const peak = peakCusecs * CUSEC, base = 250;
+  const shape = [[0, 0], [6, 0.3], [12, 1], [18, 0.75], [24, 0.45], [36, 0.15], [48, 0]];
+  return { t_h: shape.map((s) => s[0]), q_m3s: shape.map((s) => Math.round(base + (peak - base) * s[1])) };
+}
+export const RIVER_NOTE = 'DUMMY: illustrative Ravi discharges, not measured and not design floods. Inflow enters the model where the Ravi crosses the north-east edge of the model area; no embankment breaches, barrages or drain backflow are modelled.';
+for (const [id, name, cusecs] of [
+  ['ravi_low', 'Ravi flood – low (dummy)', 100000],
+  ['ravi_mid', 'Ravi flood – medium (dummy)', 200000],
+  ['ravi_ext', 'Ravi flood – extreme (dummy)', 450000],
+]) {
+  STORMS.push({
+    id, group: 'river', name, dummy: true,
+    peak_cusecs: cusecs, peak_m3s: Math.round(cusecs * CUSEC),
+    hydro: riverHydro(cusecs),
+    total_mm: 0, duration_h: 0, hyeto: [], block_min: 10, sim_hours: 48,
+    note: RIVER_NOTE,
+  });
+}
