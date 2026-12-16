@@ -212,14 +212,76 @@ print("greens", ngreen)
 # ---------------------------------------------------------------- roads
 keep_hw = {"motorway", "trunk", "primary", "secondary", "tertiary", "residential", "unclassified",
            "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link", "service", "living_street"}
-nr = 0
+# Road width (m) by class, for the bridge decks; lanes x 3.4 m + 1 m where OSM gives lanes
+ROAD_W = {"motorway": 22, "trunk": 20, "primary": 16, "secondary": 12, "tertiary": 9, "motorway_link": 8, "trunk_link": 8,
+          "primary_link": 7.5, "secondary_link": 7, "tertiary_link": 6.5, "residential": 6, "unclassified": 6, "service": 4.5, "living_street": 4.5}
+from shapely.geometry import LineString as _LS
+from shapely.ops import substring as _sub
+KX, KY = 111320.0 * math.cos(math.radians(31.5)), 111320.0
+to_m = lambda c: [(x * KX, y * KY) for x, y in c]
+to_d = lambda c: [[round(x / KX, 7), round(y / KY, 7)] for x, y in c]
+nr = nb = 0
+fb = open(os.path.join(OUT, "bridges.geojsonseq"), "w")
 with open(os.path.join(OUT, "roads.geojsonseq"), "w") as f:
     for line in open(os.path.join(RAW, "osm_roads.geojsonseq")):
         ft = json.loads(line.strip("\x1e"))
-        hw = ft["properties"].get("highway")
-        if hw in keep_hw and ft["geometry"]["type"] == "LineString" and DIST.intersects(shape(ft["geometry"])):
-            f.write(json.dumps({"type": "Feature", "properties": {"hw": hw, "name": ft["properties"].get("name:en") or ft["properties"].get("name")},
-                                "geometry": ft["geometry"]}) + "\n")
-            nr += 1
-print("roads", nr)
-json.dump({"buildings": stats, "trees": ntree, "parks": npark, "roads": nr}, open(os.path.join(OUT, "layers3d_stats.json"), "w"))
+        pr = ft["properties"]
+        hw = pr.get("highway")
+        if not (hw in keep_hw and ft["geometry"]["type"] == "LineString" and DIST.intersects(shape(ft["geometry"]))):
+            continue
+        try:
+            ly = int(float(pr.get("layer", "0")))
+        except ValueError:
+            ly = 0
+        try:
+            ln = int(float(str(pr.get("lanes", "0")).split(";")[0]))
+        except ValueError:
+            ln = 0
+        br = pr.get("bridge") not in (None, "no")
+        tn = pr.get("tunnel") not in (None, "no") or pr.get("covered") == "yes"
+        q = {"hw": hw, "name": pr.get("name:en") or pr.get("name")}
+        if ln > 0: q["ln"] = min(ln, 8)
+        if pr.get("oneway") in ("yes", "1", "-1", "true"): q["ow"] = 1
+        if br: q["br"] = 1
+        if tn: q["tn"] = 1
+        f.write(json.dumps({"type": "Feature", "properties": q, "geometry": ft["geometry"]}) + "\n")
+        nr += 1
+        # ---- flyovers and bridges as 3D decks: ~12 m pieces, ramping up from the ends,
+        # with railings and piers (heights match the traffic layer: 5.5 m per OSM layer)
+        if br and not tn:
+            try:
+                L = _LS(to_m(ft["geometry"]["coordinates"]))
+                if L.length < 8:
+                    continue
+                w = (ln * 3.4 + 1) if ln else ROAD_W.get(hw, 6)
+                top_full = 5.5 * max(1, ly)
+                npc = max(1, int(L.length // 12))
+                step = L.length / npc
+                for i in range(npc):
+                    a0, a1 = i * step, (i + 1) * step
+                    seg = _sub(L, a0, a1)
+                    dend = min((a0 + a1) / 2, L.length - (a0 + a1) / 2)
+                    top = round(max(1.6, min(top_full, 1.6 + 0.14 * dend)), 2)
+                    deck = seg.buffer(w / 2, cap_style=2, join_style=2)
+                    fb.write(json.dumps({"type": "Feature", "properties": {"k": "d", "b": round(max(0, top - 1.1), 2), "t": top}, "geometry": {"type": "Polygon", "coordinates": [to_d(deck.exterior.coords)]}}) + "\n")
+                    for side in (1, -1):
+                        rl = seg.offset_curve(side * (w / 2 - 0.2))
+                        if rl.is_empty or rl.geom_type != "LineString":
+                            continue
+                        rail = rl.buffer(0.18, cap_style=2)
+                        fb.write(json.dumps({"type": "Feature", "properties": {"k": "r", "b": top, "t": round(top + 0.9, 2)}, "geometry": {"type": "Polygon", "coordinates": [to_d(rail.exterior.coords)]}}) + "\n")
+                    nb += 1
+                # piers every ~28 m where the deck is high enough
+                for d in [x for x in np.arange(14, L.length - 10, 28)]:
+                    dend = min(d, L.length - d)
+                    top = max(1.6, min(top_full, 1.6 + 0.14 * dend))
+                    if top < 3.5:
+                        continue
+                    pt = L.interpolate(d)
+                    pier = pt.buffer(1.1, cap_style=3)
+                    fb.write(json.dumps({"type": "Feature", "properties": {"k": "p", "b": 0, "t": round(top - 1.1, 2)}, "geometry": {"type": "Polygon", "coordinates": [to_d(pier.exterior.coords)]}}) + "\n")
+            except Exception:
+                pass
+fb.close()
+print("roads", nr, "bridge pieces", nb)
+json.dump({"buildings": stats, "trees": ntree, "parks": npark, "roads": nr, "bridge_pieces": nb}, open(os.path.join(OUT, "layers3d_stats.json"), "w"))

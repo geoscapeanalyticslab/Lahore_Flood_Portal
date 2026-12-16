@@ -51,7 +51,7 @@ const H_EXPR = ['*', N_EXPR, STOREY];
 const BAND_IDS: string[] = [];
 for (let k = 0; k < MAX_BANDS; k++) BAND_IDS.push(`bwall-${k}`, `bwin-${k}`);
 BAND_IDS.push('bupper', 'btop');
-const ORDER = ['bg', 'base', 'sat', 'hill', 'greens', 'parks', 'roads-case', 'roads-line', 'buildings-flat', 'natwater-fill', 'natwater-line', 'water', 'place-labels', 'outside-mask', 'roads-q', 'traffic', 'trees', 'tree-trunks', 'buildings', ...BAND_IDS, 'roofs', 'roof-extras', 'agents', 'mly-seq', 'mly-img', 'user-fill', 'user-line', 'user-vertex', 'user-pond', 'user-pond-label', 'district-glow', 'district-halo', 'district-line'];
+const ORDER = ['bg', 'base', 'sat', 'hill', 'greens', 'parks', 'roads-case', 'roads-line', 'roads-centre', 'roads-edge-l', 'roads-edge-r', 'buildings-flat', 'natwater-fill', 'natwater-line', 'water', 'place-labels', 'outside-mask', 'roads-q', 'traffic', 'bridge-piers', 'bridge-deck', 'bridge-top', 'bridge-rail', 'trees', 'tree-trunks', 'buildings', ...BAND_IDS, 'roofs', 'roof-extras', 'agents', 'mly-seq', 'mly-img', 'user-fill', 'user-line', 'user-vertex', 'user-pond', 'user-pond-label', 'district-glow', 'district-halo', 'district-line'];
 const PATTERN_ZOOMS = [15, 16, 17, 18, 19, 20];
 
 /** pier + glass stripes, one image per wall colour and zoom, sized so a window is ~3.6 m apart on the ground */
@@ -314,7 +314,7 @@ export default function StormMap(p: StormMapProps) {
     // the street map carries its own names; the other two get the transparent name layer
     m.setLayoutProperty('place-labels', 'visibility', 'none'); // no place names on the map (user request)
     const styled = p.basemap === 'styled' ? 'visible' : 'none';
-    for (const id of ['greens', 'parks', 'roads-case', 'roads-line']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', styled);
+    for (const id of ['greens', 'parks', 'roads-case', 'roads-line', 'roads-centre', 'roads-edge-l', 'roads-edge-r']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', styled);
     // soft late-morning sun from the south-west for the 3D city
     m.setLight({ anchor: 'map', color: '#fff3df', intensity: 0.42, position: [1.4, 215, 38] } as never);
   }, [p.basemap, ready]);
@@ -458,12 +458,50 @@ export default function StormMap(p: StormMapProps) {
       }
       if (!m.getSource('roads') && (await exists('data/storm_layers/3d/roads.pmtiles')) && !cancelled) {
         m.addSource('roads', { type: 'vector', url: `pmtiles://${root}data/storm_layers/3d/roads.pmtiles` });
-        // clean roads: white with a soft grey edge, main roads wider
-        const w = (lo: number, hi: number) => ['interpolate', ['exponential', 1.6], ['zoom'], 9, ['match', ['get', 'hw'], ['motorway', 'trunk'], lo * 1.6, ['primary', 'secondary'], lo, lo * 0.5], 16, ['match', ['get', 'hw'], ['motorway', 'trunk'], hi * 1.6, ['primary', 'secondary'], hi, hi * 0.55]];
-        m.addLayer({ id: 'roads-case', type: 'line', source: 'roads', 'source-layer': 'roads', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#b9ab90', 'line-width': w(2.0, 16) as never } });
-        m.addLayer({ id: 'roads-line', type: 'line', source: 'roads', 'source-layer': 'roads', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fdfbf6', 'line-width': w(1.1, 12) as never } });
+        // Roads: clean white lines in the district view; close up they become real-width asphalt
+        // with a light kerb, white lane markings and darker underpasses (Sheffield-style).
+        const ROAD_M = ['match', ['get', 'hw'], ['motorway', 'trunk'], 21, 'primary', 15, 'secondary', 11.5, 'tertiary', 9,
+          ['motorway_link', 'trunk_link', 'primary_link'], 7.5, ['secondary_link', 'tertiary_link'], 6.5, ['service', 'living_street'], 4.2, 6];
+        const widthM = ['case', ['has', 'ln'], ['+', ['*', ['get', 'ln'], 3.4], 1], ROAD_M];
+        const MPP20 = 133470 / 2 ** 20; // metres per pixel at zoom 20, Lahore
+        const px = (m: unknown, extra = 0) => ['interpolate', ['exponential', 2], ['zoom'], 14, ['+', ['/', m, MPP20 * 64], extra / 64], 20, ['+', ['/', m, MPP20], extra]];
+        const real = (extra: number, z: number) => ['/', ['+', widthM, extra], MPP20 * 2 ** (20 - z)];
+        const w = () => ['interpolate', ['exponential', 2], ['zoom'], 9, ['match', ['get', 'hw'], ['motorway', 'trunk'], 1.8, ['primary', 'secondary'], 1.1, 0.55], 14, ['match', ['get', 'hw'], ['motorway', 'trunk'], 7, ['primary', 'secondary'], 5, 2.5], 15.5, real(0, 15.5), 20, real(0, 20)];
+        // decks replace the flat road on flyovers when zoomed in (if the bridge tiles are there)
+        const notBridge = ['!', ['==', ['get', 'br'], 1]];
+        const asphalt = ['case', ['==', ['get', 'tn'], 1], '#5d6066', '#8b8e93'];
+        m.addLayer({ id: 'roads-case', type: 'line', source: 'roads', 'source-layer': 'roads', layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: { 'line-color': ['interpolate', ['linear'], ['zoom'], 14, '#b9ab90', 15.5, '#d8d0bf'] as never, 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 9, ['match', ['get', 'hw'], ['motorway', 'trunk'], 3.2, ['primary', 'secondary'], 2, 1], 14, ['match', ['get', 'hw'], ['motorway', 'trunk'], 9, ['primary', 'secondary'], 7, 4], 15.5, real(3, 15.5), 20, real(3, 20)] as never } });
+        m.addLayer({ id: 'roads-line', type: 'line', source: 'roads', 'source-layer': 'roads', layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: { 'line-color': ['interpolate', ['linear'], ['zoom'], 14, '#fdfbf6', 15.5, asphalt] as never, 'line-width': w() as never } });
+        // lane markings (zoom 16+): dashed centre line, solid edge lines on bigger roads
+        const big = ['match', ['get', 'hw'], ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'motorway_link', 'trunk_link', 'primary_link'], true, false];
+        m.addLayer({ id: 'roads-centre', type: 'line', source: 'roads', 'source-layer': 'roads', minzoom: 16, filter: ['all', big, ['!', ['==', ['get', 'ow'], 1]]] as never,
+          paint: { 'line-color': '#f4f1e8', 'line-width': px(0.18, 0.6) as never, 'line-dasharray': [4, 5], 'line-opacity': 0.9 } });
+        for (const [id, sgn] of [['roads-edge-l', 1], ['roads-edge-r', -1]] as const)
+          m.addLayer({ id, type: 'line', source: 'roads', 'source-layer': 'roads', minzoom: 16.5, filter: big as never,
+            paint: { 'line-color': '#f4f1e8', 'line-width': px(0.14, 0.5) as never, 'line-offset': px(['*', sgn, ['-', ['/', widthM, 2], 0.7]]) as never, 'line-opacity': 0.75 } });
+        void notBridge;
         // invisible: only there so road geometry can be read for the people & vehicles layer
         m.addLayer({ id: 'roads-q', type: 'line', source: 'roads', 'source-layer': 'roads', minzoom: 14, paint: { 'line-opacity': 0 } });
+      }
+      if (!m.getSource('bridges') && (await exists('data/storm_layers/3d/bridges.pmtiles')) && !cancelled) {
+        // flyovers and bridges (OSM bridge=yes): concrete decks with an asphalt top, railings and piers
+        m.addSource('bridges', { type: 'vector', url: `pmtiles://${root}data/storm_layers/3d/bridges.pmtiles`, attribution: 'Roads and bridges: OpenStreetMap' });
+        const bl = (id: string, k: string, color: string, base: unknown, top: unknown, minzoom = 14) =>
+          m.addLayer({ id, type: 'fill-extrusion', source: 'bridges', 'source-layer': 'bridges', minzoom, filter: ['==', ['get', 'k'], k],
+            paint: { 'fill-extrusion-color': color, 'fill-extrusion-base': base, 'fill-extrusion-height': top, 'fill-extrusion-opacity': 1, 'fill-extrusion-vertical-gradient': true } } as never, 'district-line');
+        bl('bridge-piers', 'p', '#bdb6aa', 0, ['get', 't'], 15);
+        bl('bridge-deck', 'd', '#c9c2b5', ['get', 'b'], ['-', ['get', 't'], 0.12]);
+        bl('bridge-top', 'd', '#7f8287', ['-', ['get', 't'], 0.12], ['get', 't']);
+        bl('bridge-rail', 'r', '#e9e5dc', ['get', 'b'], ['get', 't'], 15.5);
+        // hide the flat road under a deck once the decks show
+        for (const id of ['roads-case', 'roads-line', 'roads-centre', 'roads-edge-l', 'roads-edge-r'])
+          if (m.getLayer(id)) {
+            const f0 = m.getFilter(id);
+            const nb = ['any', ['<', ['zoom'], 14], ['!', ['==', ['get', 'br'], 1]]];
+            m.setFilter(id, (f0 ? ['all', f0, nb] : nb) as never);
+          }
       }
       if (!m.getSource('parks') && (await exists('data/storm_layers/3d/parks.pmtiles')) && !cancelled) {
         m.addSource('parks', { type: 'vector', url: `pmtiles://${root}data/storm_layers/3d/parks.pmtiles`, attribution: 'Parks: OpenStreetMap' });
@@ -474,7 +512,8 @@ export default function StormMap(p: StormMapProps) {
         m.addLayer({ id: 'greens', type: 'fill', source: 'greens', 'source-layer': 'greens', paint: { 'fill-color': '#d3ebb5', 'fill-opacity': 0.9 } });
       }
       const styled = live.current.basemap === 'styled' ? 'visible' : 'none';
-      for (const id of ['greens', 'parks', 'roads-case', 'roads-line']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', styled);
+      for (const id of ['greens', 'parks', 'roads-case', 'roads-line', 'roads-centre', 'roads-edge-l', 'roads-edge-r']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', styled);
+      for (const id of ['bridge-piers', 'bridge-deck', 'bridge-top', 'bridge-rail']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', live.current.buildings ? 'visible' : 'none');
       if (m.getLayer('roofs')) m.setLayoutProperty('roofs', 'visibility', live.current.lowPower ? 'none' : 'visible');
       // light detail: plain blocks all the way in, no window bands or roof-tops
       const bOn = live.current.buildings;
