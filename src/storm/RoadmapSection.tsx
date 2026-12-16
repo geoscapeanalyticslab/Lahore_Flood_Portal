@@ -59,7 +59,7 @@ const GROUPS: { title: string; note: string; tone: string; rows: Row[] }[] = [
         why: 'Buildings block and steer the water.',
         source: 'Building survey data, LDA',
         status: 'Partial',
-        now: 'Footprints from Overture Maps; heights assumed (6 m); not in the city-wide model.',
+        now: 'Footprints from Overture Maps; storeys illustrative (not measured); not in the city-wide model.',
       },
       {
         data: 'Levels of underpasses, roads and drains',

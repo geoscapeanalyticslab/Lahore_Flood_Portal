@@ -8,6 +8,12 @@ Writes newline-delimited GeoJSON for tippecanoe:
            or building:levels x 3.2 m); otherwise absent
       hs = 'osm-height' | 'osm-levels' | 'none'
       c  = 0..4 colour index (decoration only, from the feature id)
+      n  = storeys used for drawing: from h where mapped, otherwise an
+           illustrative Lahore-like count from footprint size + id hash
+           (most houses 2-3 storeys, plazas 3-5, a few towers) — NOT measured
+  roofx.geojsonseq      roof-top details for the close-up view, placed by rule:
+      a stair room ("mumty", k=m) on most houses and a water tank (k=t) on top;
+      b/t = base/top height (m), c = colour index
   trees.geojsonseq      tree crowns: OpenStreetMap natural=tree points, plus one
       crown every ~20 m on ESA WorldCover 2021 "tree cover" pixels (10 m), as a
       small hexagon with r (crown radius, m) and h (top height, m) — the size is a
@@ -19,7 +25,8 @@ import numpy as np
 import duckdb
 import rasterio
 
-from shapely.geometry import shape, Point
+from shapely.geometry import shape, Point, Polygon
+from shapely import affinity
 from shapely.prepared import prep
 
 RAW, OUT = sys.argv[1], sys.argv[2]
@@ -36,21 +43,85 @@ rows = con.execute("""
 SELECT id, ST_AsGeoJSON(geometry) g, height, num_floors, sources[1].dataset ds
 FROM read_parquet('buildings.parquet')
 """).fetchall()
-stats = {"total": 0, "osm-height": 0, "osm-levels": 0, "none": 0}
+stats = {"total": 0, "osm-height": 0, "osm-levels": 0, "none": 0, "roofx": 0}
+M2 = 111320.0 ** 2 * math.cos(math.radians(31.5))  # m² per square degree here
+
+
+def storeys(area, r):
+    """Illustrative storey count for an unmapped building (Lahore-like mix)."""
+    table = [
+        (40, [(0.4, 1), (1.0, 2)]),
+        (120, [(0.45, 2), (0.85, 3), (1.0, 4)]),
+        (400, [(0.25, 2), (0.65, 3), (0.9, 4), (1.0, 5)]),
+        (1500, [(0.3, 3), (0.65, 4), (0.9, 5), (1.0, 6)]),
+        (1e12, [(0.3, 2), (0.6, 4), (0.85, 6), (1.0, 9)]),
+    ]
+    for lim, opts in table:
+        if area < lim:
+            for cut, n in opts:
+                if r < cut:
+                    return n
+    return 3
+
+
+def box(cx, cy, w, d, ang, lat):
+    """w x d metre rectangle centred at (cx, cy) degrees, rotated by ang degrees."""
+    kx = 1 / (111320.0 * math.cos(math.radians(lat))); ky = 1 / 111320.0
+    pts = [(-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2)]
+    a = math.radians(ang)
+    return Polygon([(cx + (x * math.cos(a) - y * math.sin(a)) * kx, cy + (x * math.sin(a) + y * math.cos(a)) * ky) for x, y in pts])
+
+
+fx = open(os.path.join(OUT, "roofx.geojsonseq"), "w")
 with open(os.path.join(OUT, "buildings.geojsonseq"), "w") as f:
     for bid, g, h, fl, ds in rows:
-        if not DIST.intersects(shape(json.loads(g))):
+        geom = shape(json.loads(g))
+        if not DIST.intersects(geom):
             continue
-        p = {"c": int(hashlib.md5(str(bid).encode()).hexdigest()[:2], 16) % 5}
+        hx = hashlib.md5(str(bid).encode()).hexdigest()
+        p = {"c": int(hx[:2], 16) % 5}
+        r1, r2, r3 = int(hx[2:6], 16) / 65536, int(hx[6:10], 16) / 65536, int(hx[10:14], 16) / 65536
+        area = geom.area * M2
         if h is not None and 2 <= h <= 400:
             p["h"] = round(float(h), 1); p["hs"] = "osm-height"
         elif fl is not None and 1 <= fl <= 120:
             p["h"] = round(float(fl) * 3.2, 1); p["hs"] = "osm-levels"
         else:
             p["hs"] = "none"
+        p["n"] = max(1, round(p["h"] / 3.2)) if "h" in p else storeys(area, r1)
+        # roof-tops on houses and small blocks (not on big sheds or towers)
+        if 50 <= area <= 3000 and p["n"] <= 8 and geom.geom_type == "Polygon":
+            try:
+                top = p["n"] * 3.2 + 0.3
+                mrr = geom.minimum_rotated_rectangle
+                xs, ys = mrr.exterior.coords.xy
+                ang = math.degrees(math.atan2((ys[1] - ys[0]) * 111320.0, (xs[1] - xs[0]) * 111320.0 * math.cos(math.radians(ys[0]))))
+                rp = geom.representative_point()
+                # stair room towards one corner of the roof
+                cx, cy = rp.x + (xs[int(r2 * 4)] - rp.x) * 0.45, rp.y + (ys[int(r2 * 4)] - rp.y) * 0.45
+                lat = rp.y
+                parts = []
+                mm = box(cx, cy, 2.8, 3.2, ang, lat)
+                tank_base = top
+                if r3 < 0.8 and geom.contains(mm):
+                    parts.append({"k": "m", "b": top, "t": round(top + 2.6, 2), "c": p["c"], "g": mm})
+                    tank_base = top + 2.6
+                    tx, ty = cx, cy
+                else:
+                    tx, ty = rp.x, rp.y
+                tk = box(tx, ty, 1.5, 1.5, ang + 45 * (r3 > 0.5), lat)
+                if geom.buffer(0).contains(tk) or tank_base > top:
+                    parts.append({"k": "t", "b": round(tank_base, 2), "t": round(tank_base + 1.4, 2), "c": int(hx[14:16], 16) % 3, "g": tk})
+                for q in parts:
+                    gg = q.pop("g")
+                    fx.write(json.dumps({"type": "Feature", "properties": q, "geometry": {"type": "Polygon", "coordinates": [list(map(list, gg.exterior.coords))]}}) + "\n")
+                    stats["roofx"] += 1
+            except Exception:
+                pass
         stats[p["hs"]] += 1
         stats["total"] += 1
         f.write('{"type":"Feature","properties":%s,"geometry":%s}\n' % (json.dumps(p), g))
+fx.close()
 print("buildings", stats)
 
 # ---------------------------------------------------------------- trees

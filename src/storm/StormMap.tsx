@@ -26,7 +26,6 @@ function ensurePmtiles() {
 }
 
 // outside-mask sits above everything flat (basemap, labels, water) so nothing outside Lahore District shows
-const ORDER = ['bg', 'base', 'sat', 'hill', 'greens', 'parks', 'roads-case', 'roads-line', 'buildings-flat', 'natwater-fill', 'natwater-line', 'water', 'place-labels', 'outside-mask', 'roads-q', 'traffic', 'trees', 'tree-trunks', 'buildings', 'roofs', 'agents', 'mly-seq', 'mly-img', 'user-fill', 'user-line', 'user-vertex', 'user-pond', 'user-pond-label', 'district-glow', 'district-halo', 'district-line'];
 function restack(m: MlMap) {
   for (const id of ORDER) if (m.getLayer(id)) m.moveLayer(id);
 }
@@ -34,8 +33,55 @@ function restack(m: MlMap) {
 /** roof colours: decoration only (Kina-style mixed roofs), not a data value */
 // Display palette (decoration only, no data meaning): sandy/cream walls, grey-purple roofs
 // varied, soft city colours: cream, terracotta, blue-grey, sand-yellow, lilac (walls) with matching roofs
-const WALLS = ['#f1e4cb', '#d99a74', '#a9bccd', '#e9cd86', '#cdbddb'];
-const ROOFS = ['#b7aebf', '#a8614a', '#6f8296', '#b99a52', '#8f80a3'];
+// Lahore-like plastered and brick facades (cream, brick, pale pink, sand, grey-blue) and flat concrete roofs
+const WALLS = ['#efe3c8', '#c98262', '#e9c9bc', '#e7d099', '#c3ccd4'];
+const ROOFS = ['#b9b2a6', '#9a5f48', '#aaa3a6', '#b8a679', '#8f99a4'];
+const GLASS = [70, 96, 122];
+
+/* ---- storeys with windows (close-up 3D city) ----
+   Every building is drawn as stacked bands: a wall band, then a window band for each
+   storey (3.2 m), then a top wall band with the parapet. The window band carries a
+   repeating pier/glass pattern. Storeys: from OSM height/levels where mapped, otherwise
+   the illustrative count n written by build_3d_layers.py (not measured). */
+const STOREY = 3.2;
+const BAND_FROM = 15.3; // zoom where the banded buildings replace the plain blocks
+const MAX_BANDS = 8;
+const N_EXPR = ['coalesce', ['get', 'n'], ['max', 1, ['round', ['/', ['coalesce', ['get', 'h'], 6], STOREY]]]];
+const H_EXPR = ['*', N_EXPR, STOREY];
+const BAND_IDS: string[] = [];
+for (let k = 0; k < MAX_BANDS; k++) BAND_IDS.push(`bwall-${k}`, `bwin-${k}`);
+BAND_IDS.push('bupper', 'btop');
+const ORDER = ['bg', 'base', 'sat', 'hill', 'greens', 'parks', 'roads-case', 'roads-line', 'buildings-flat', 'natwater-fill', 'natwater-line', 'water', 'place-labels', 'outside-mask', 'roads-q', 'traffic', 'trees', 'tree-trunks', 'buildings', ...BAND_IDS, 'roofs', 'roof-extras', 'agents', 'mly-seq', 'mly-img', 'user-fill', 'user-line', 'user-vertex', 'user-pond', 'user-pond-label', 'district-glow', 'district-halo', 'district-line'];
+const PATTERN_ZOOMS = [15, 16, 17, 18, 19, 20];
+
+/** pier + glass stripes, one image per wall colour and zoom, sized so a window is ~3.6 m apart on the ground */
+function addWindowImages(m: MlMap) {
+  const W = 16, H = 2;
+  WALLS.forEach((hex, ci) => {
+    const wr = parseInt(hex.slice(1, 3), 16), wg = parseInt(hex.slice(3, 5), 16), wb = parseInt(hex.slice(5, 7), 16);
+    const data = new Uint8Array(W * H * 4);
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const o = (y * W + x) * 4;
+        const glass = x >= 5 && x < 14;
+        const shine = x === 6 || x === 7 ? 22 : 0;
+        const c = glass ? [GLASS[0] + shine, GLASS[1] + shine, GLASS[2] + shine] : [wr * 0.94, wg * 0.94, wb * 0.94];
+        data[o] = c[0]; data[o + 1] = c[1]; data[o + 2] = c[2]; data[o + 3] = 255;
+      }
+    for (const z of PATTERN_ZOOMS) {
+      const mpp = (156543.03 * Math.cos((31.5 * Math.PI) / 180)) / 2 ** z;
+      const cssPx = 3.6 / mpp;
+      const id = `win-${ci}-${z}`;
+      if (!m.hasImage(id)) m.addImage(id, { width: W, height: H, data }, { pixelRatio: W / cssPx });
+    }
+  });
+}
+const winPattern = () => {
+  const byColour = (z: number) => ['match', ['get', 'c'], 0, `win-0-${z}`, 1, `win-1-${z}`, 2, `win-2-${z}`, 3, `win-3-${z}`, `win-4-${z}`];
+  const e: unknown[] = ['step', ['zoom'], byColour(15)];
+  for (const z of PATTERN_ZOOMS.slice(1)) e.push(z, byColour(z));
+  return e;
+};
 const GREENS = ['#7cc35a', '#8fd16b', '#6db64c', '#9ad877'];
 
 const BASE = {
@@ -237,7 +283,7 @@ export default function StormMap(p: StormMapProps) {
       }
       if (live.current.onPick) {
         const has = (ids: string[]) => ids.filter((id) => m.getLayer(id) && m.getLayoutProperty(id, 'visibility') !== 'none');
-        const b = has(['buildings', 'roofs', 'buildings-flat']);
+        const b = has(['buildings', 'roofs', 'buildings-flat', ...BAND_IDS]);
         const r = has(['roads-line', 'roads-case']);
         const kind = b.length && m.queryRenderedFeatures(e.point, { layers: b }).length ? 'building'
           : r.length && m.queryRenderedFeatures([[e.point.x - 3, e.point.y - 3], [e.point.x + 3, e.point.y + 3]], { layers: r }).length ? 'road' : 'open';
@@ -350,20 +396,49 @@ export default function StormMap(p: StormMapProps) {
           id: 'buildings', type: 'fill-extrusion', source: 'bld', 'source-layer': 'buildings', minzoom: 12.5,
           paint: {
             'fill-extrusion-color': wall,
-            'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 12.5, 0, 13.5, ['coalesce', ['get', 'h'], 6]],
+            'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 12.5, 0, 13.5, H_EXPR],
             'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 12.5, 0, 13.5, 0.96],
             'fill-extrusion-vertical-gradient': true,
           },
         } as never, 'district-line');
-        // a thin roof slab on top: grey-purple roofs over cream walls (from zoom 14.5, skipped on slow devices)
+        // close-up: storeys with windows (replaces the plain blocks from BAND_FROM)
+        addWindowImages(m);
+        const band = (id: string, filter: unknown, base: unknown, top: unknown, pattern: boolean) =>
+          m.addLayer({
+            id, type: 'fill-extrusion', source: 'bld', 'source-layer': 'buildings', minzoom: BAND_FROM, filter,
+            paint: {
+              ...(pattern ? { 'fill-extrusion-pattern': winPattern() } : { 'fill-extrusion-color': wall }),
+              'fill-extrusion-base': base, 'fill-extrusion-height': top,
+              'fill-extrusion-vertical-gradient': false,
+            },
+          } as never, 'district-line');
+        for (let k = 0; k < MAX_BANDS; k++) {
+          const has = ['>', N_EXPR, k];
+          band(`bwall-${k}`, has, k === 0 ? 0 : (k - 1) * STOREY + 2.3, k * STOREY + 1.0, false);
+          band(`bwin-${k}`, has, k * STOREY + 1.0, k * STOREY + 2.3, true);
+        }
+        band('bupper', ['>', N_EXPR, MAX_BANDS], (MAX_BANDS - 1) * STOREY + 2.3, ['-', H_EXPR, 0.9], false);
+        band('btop', true, ['-', H_EXPR, 0.9], H_EXPR, false);
+        // a thin roof slab on top (from zoom 14.5, skipped on slow devices)
         m.addLayer({
           id: 'roofs', type: 'fill-extrusion', source: 'bld', 'source-layer': 'buildings', minzoom: 14.5,
           paint: {
             'fill-extrusion-color': roof,
-            'fill-extrusion-base': ['coalesce', ['get', 'h'], 6],
-            'fill-extrusion-height': ['+', ['coalesce', ['get', 'h'], 6], 0.5],
+            'fill-extrusion-base': H_EXPR,
+            'fill-extrusion-height': ['+', H_EXPR, 0.3],
             'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 14.5, 0, 15, 1],
             'fill-extrusion-vertical-gradient': false,
+          },
+        } as never, 'district-line');
+      }
+      if (!m.getSource('roofx') && (await exists('data/storm_layers/3d/roofx.pmtiles')) && !cancelled) {
+        // Lahore roof-tops: stair rooms (mumty) and water tanks — placed by a rule, not mapped
+        m.addSource('roofx', { type: 'vector', url: `pmtiles://${root}data/storm_layers/3d/roofx.pmtiles` });
+        m.addLayer({
+          id: 'roof-extras', type: 'fill-extrusion', source: 'roofx', 'source-layer': 'roofx', minzoom: BAND_FROM,
+          paint: {
+            'fill-extrusion-color': ['match', ['get', 'k'], 'm', ['match', ['get', 'c'], 0, WALLS[0], 1, WALLS[1], 2, WALLS[2], 3, WALLS[3], WALLS[4]], ['match', ['%', ['get', 'c'], 3], 0, '#2b2b2b', 1, '#ececec', '#2f6fb0']],
+            'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 't'], 'fill-extrusion-opacity': 1,
           },
         } as never, 'district-line');
       }
@@ -401,6 +476,10 @@ export default function StormMap(p: StormMapProps) {
       const styled = live.current.basemap === 'styled' ? 'visible' : 'none';
       for (const id of ['greens', 'parks', 'roads-case', 'roads-line']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', styled);
       if (m.getLayer('roofs')) m.setLayoutProperty('roofs', 'visibility', live.current.lowPower ? 'none' : 'visible');
+      // light detail: plain blocks all the way in, no window bands or roof-tops
+      const bOn = live.current.buildings;
+      if (m.getLayer('buildings')) m.setLayerZoomRange('buildings', 12.5, live.current.lowPower ? 24 : BAND_FROM);
+      for (const id of [...BAND_IDS, 'roof-extras']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', bOn && !live.current.lowPower ? 'visible' : 'none');
       if (m.getLayer('tree-trunks')) m.setLayoutProperty('tree-trunks', 'visibility', live.current.lowPower ? 'none' : 'visible');
       for (const id of ['buildings', 'buildings-flat', 'trees']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', live.current.buildings ? 'visible' : 'none');
       restack(m);

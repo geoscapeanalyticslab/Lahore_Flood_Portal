@@ -10,9 +10,14 @@ on:
       branch:
         description: 'Branch to write the tiles to (layers-3d is what the live site uses)'
         default: 'layers-3d'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/preprocessing/build_3d_layers.py'
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   build:
@@ -51,6 +56,8 @@ jobs:
           tippecanoe -q -o low.pmtiles -l buildings -Z8 -z12 --drop-densest-as-needed --maximum-tile-bytes=1200000 --simplification=6 --force feats/buildings.geojsonseq
           tippecanoe -q -o high.pmtiles -l buildings -Z13 -z15 --no-feature-limit --no-tile-size-limit --simplification=2 --force feats/buildings.geojsonseq
           tile-join -q -o out/buildings.pmtiles --no-tile-size-limit --force low.pmtiles high.pmtiles
+          # roof-top stair rooms and water tanks: close-up only
+          tippecanoe -q -o out/roofx.pmtiles -l roofx -Z15 -z15 --no-feature-limit --no-tile-size-limit --force feats/roofx.geojsonseq
           tippecanoe -q -o out/trees.pmtiles -l trees -Z14 -z15 --no-feature-limit --no-tile-size-limit --force feats/trees.geojsonseq
           tippecanoe -q -o out/greens.pmtiles -l greens -Z8 -z14 --no-tile-size-limit --simplification=4 --force feats/greens.geojsonseq
           tippecanoe -q -o out/parks.pmtiles -l parks -Z8 -z15 --no-tile-size-limit --force feats/parks.geojsonseq
@@ -71,3 +78,12 @@ jobs:
           git add -A
           git commit -qm "3D layers $(date -u +%Y-%m-%dT%H:%MZ)"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "${{ github.event.inputs.branch || 'layers-3d' }}"
+
+  publish:
+    # rebuild the site so it picks up the new tiles
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh workflow run deploy.yml -R ${{ github.repository }} --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}

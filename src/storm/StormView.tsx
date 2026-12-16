@@ -742,7 +742,7 @@ export default function StormView() {
         </div>
         {storm && stats && <DetailsTable river={isRiver} stats={stats} startH={startH} onSeek={(t) => { setTMin(t); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />}
         <p className="px-1 text-[10px] leading-snug text-slate-500">
-          Uncalibrated design storms on a {stats ? stats.grid.dx_m.toFixed(0) : '33'} m grid over GEM-15 terrain (Google, CC-BY 4.0); land cover ESA WorldCover 2021 (CC-BY 4.0); buildings Overture Maps (Google, Microsoft, OSM) — height from OSM where mapped (under 1%), others drawn at 6 m, not measured; trees from ESA WorldCover; boundary: Lahore District. Not a forecast or warning service.
+          Uncalibrated design storms on a {stats ? stats.grid.dx_m.toFixed(0) : '33'} m grid over GEM-15 terrain (Google, CC-BY 4.0); land cover ESA WorldCover 2021 (CC-BY 4.0); buildings Overture Maps (Google, Microsoft, OSM) — height from OSM where mapped (under 1%), others drawn with an illustrative storey count (1–9, Lahore-like mix by footprint size), windows, stair rooms and water tanks — for display only, not measured; trees from ESA WorldCover; boundary: Lahore District. Not a forecast or warning service.
           {stats && ` Mass balance error ${stats.mass_balance.error_pct}%.`}
         </p>
               <RoadmapSection />
