@@ -20,6 +20,7 @@ const ROWS: { input: string; label: Label; note: string }[] = [
   { input: "Manning's n (ground roughness)", label: 'Assumed', note: 'Textbook value per land-cover class.' },
   { input: 'Drains and sewers', label: 'Assumed', note: 'Not modelled: no water is removed by WASA drains or pumps, so depths are an upper bound.' },
   { input: 'River (Ravi) inflow — Riverine view', label: 'Assumed', note: 'DUMMY flows: 1, 2 and 4.5 lakh cusecs peaks at 12 h over a 48 h run, entering where the Ravi crosses the north-east model edge. Not measured, not design floods.' },
+  { input: 'Bank breach (what-if)', label: 'Assumed', note: 'User-picked point; breach flow = a share of the river flow you choose. Breach width, bank height and timing are not modelled; the river area is held out of the model.' },
   { input: 'Ravi centreline and river area', label: 'Real', note: 'OpenStreetMap. In the river runs the bed is lowered 4 m along a 400 m strip, falling downstream; banks and bunds are not surveyed.' },
   { input: 'Flood depths, speeds, hazard, timings', label: 'Estimated', note: 'Model output (local-inertial solver), uncalibrated — not checked against observed floods yet.' },
   { input: 'Hazard classes H1-H6', label: 'Real', note: 'Published thresholds, Australian Rainfall and Runoff 2019.' },

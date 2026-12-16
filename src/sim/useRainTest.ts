@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FeatureCollection, Polygon, MultiPolygon } from 'geojson';
 import { fetchJson } from '../lib/data';
 import type { LayerConfig, TerrainMeta } from '../lib/types';
-import { loadElevation, planDomain, pointInRing, pxToLat, pxToLon, rasterizeRing, ringAreaKm2, type Domain, type Ring } from './grid';
+import { groundPx, latToPx, lonToPx, loadElevation, planDomain, pointInRing, pxToLat, pxToLon, rasterizeRing, ringAreaKm2, type Domain, type Ring } from './grid';
 import type { SimStats } from './localInertial';
 import type { WorkerMessage, WorkerRequest } from './floodWorker';
 
@@ -75,6 +75,24 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
   const [terrainMeta, setTerrainMeta] = useState<TerrainMeta | null>(null);
   const [district, setDistrict] = useState<[number, number][][]>([]);
 
+  // ---- bank-breach mode (riverine view): water enters through a breach in the Ravi bank ----
+  const [mode, setMode] = useState<'rain' | 'breach'>('rain');
+  const [breach, setBreachPt] = useState<[number, number] | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [riverCusecs, setRiverCusecs] = useState(200000);
+  const [sharePct, setSharePct] = useState(10);
+  const [river, setRiver] = useState<{ line: [number, number][]; area: [number, number][] } | null>(null);
+  useEffect(() => {
+    void fetchJson<FeatureCollection>('data/river/ravi.geojson')
+      .then((fc) => {
+        const line = (fc.features[0].geometry as unknown as { coordinates: [number, number][] }).coordinates;
+        const area = (fc.features[1].geometry as Polygon).coordinates[0] as [number, number][];
+        setRiver({ line, area });
+      })
+      .catch(() => {});
+  }, []);
+  const breachQ = (riverCusecs / 35.315) * (sharePct / 100); // m³/s through the breach
+
   const snaps = useRef<Snapshot[]>([]);
   const worker = useRef<Worker | null>(null);
   const minuteRef = useRef(0);
@@ -108,6 +126,17 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
   const check = useMemo((): { ok: boolean; message: string | null; plan: Domain | null } => {
     if (!closed) return { ok: false, message: null, plan: null };
     if (!terrainMeta) return { ok: false, message: 'Terrain is still loading.', plan: null };
+    if (mode === 'breach') {
+      if (!breach) return { ok: false, message: null, plan: null };
+      if (river) {
+        const kmLat = 111.32, kmLon = 111.32 * Math.cos((breach[1] * Math.PI) / 180);
+        const dmin = Math.min(...river.line.map(([x, y]) => Math.hypot((x - breach[0]) * kmLon, (y - breach[1]) * kmLat)));
+        if (dmin > 2) return { ok: false, message: `This point is ${dmin.toFixed(1)} km from the Ravi. Click on or next to the river bank.`, plan: null };
+      }
+      const p = planDomain(ring, terrainMeta.maxzoom, terrainMeta.bounds);
+      if ('error' in p) return { ok: false, message: p.error, plan: null };
+      return { ok: true, message: null, plan: p };
+    }
     const c: [number, number] = [ring.reduce((s, p) => s + p[0], 0) / ring.length, ring.reduce((s, p) => s + p[1], 0) / ring.length];
     if (district.length && !district.some((r) => pointInRing(c[0], c[1], r)))
       return { ok: false, message: 'The area must lie inside Lahore District.', plan: null };
@@ -116,7 +145,7 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     const p = planDomain(ring, terrainMeta.maxzoom, terrainMeta.bounds);
     if ('error' in p) return { ok: false, message: p.error, plan: null };
     return { ok: true, message: null, plan: p };
-  }, [closed, terrainMeta, ring, district, areaKm2]);
+  }, [closed, terrainMeta, ring, district, areaKm2, mode, breach, river]);
 
   /* ---- drawing ---- */
   const startDrawing = useCallback(() => {
@@ -127,6 +156,9 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     setStatus('idle');
     setPonds([]);
     setRing([]);
+    setMode('rain');
+    setPicking(false);
+    setBreachPt(null);
     setDrawing(true);
   }, []);
   const addPoint = useCallback((lng: number, lat: number) => setRing((r) => [...r, [lng, lat]]), []);
@@ -144,7 +176,40 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     setDrawing(false);
     setRing(r);
   }, []);
+  /** choose the breach point: the test area becomes a ~5 km square around it */
+  const setBreach = useCallback((lng: number, lat: number) => {
+    worker.current?.terminate();
+    snaps.current = [];
+    setNSnaps(0);
+    setStatus('idle');
+    setPonds([]);
+    setPlaying(false);
+    setDomain(null);
+    setPicking(false);
+    setDrawing(false);
+    setMode('breach');
+    setBreachPt([lng, lat]);
+    const dLat = 2.4 / 111.32, dLon = 2.4 / (111.32 * Math.cos((lat * Math.PI) / 180));
+    setRing([[lng - dLon, lat - dLat], [lng + dLon, lat - dLat], [lng + dLon, lat + dLat], [lng - dLon, lat + dLat]]);
+  }, []);
+  const startPicking = useCallback(() => {
+    worker.current?.terminate();
+    snaps.current = [];
+    setNSnaps(0);
+    setStatus('idle');
+    setPonds([]);
+    setRing([]);
+    setBreachPt(null);
+    setDomain(null);
+    setMode('breach');
+    setHours((h) => (h < 3 ? 12 : h));
+    setAfterHours((h) => (h < 3 ? 6 : h));
+    setPicking(true);
+  }, []);
   const clear = useCallback(() => {
+    setPicking(false);
+    setBreachPt(null);
+    setMode('rain');
     worker.current?.terminate();
     snaps.current = [];
     setNSnaps(0);
@@ -219,9 +284,37 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     setProgress(0);
     setDomain(d);
     setStatus('loading');
+    snapRef.current = Math.max(120, Math.ceil(((hours + afterHours) * 3600) / 360 / 60) * 60);
     try {
       const z = await loadElevation(d, terrain.path, terrain.metaPath!);
-      const mask = rasterizeRing(ring, d);
+      let mask: Uint8Array;
+      let inflow: { cells: Int32Array; tSec: number[]; q: number[] } | undefined;
+      if (mode === 'breach' && breach) {
+        mask = new Uint8Array(d.nx * d.ny); // no rain
+        // the river itself is a wall: the model follows only the water that leaves through the breach
+        if (river) {
+          const rm = rasterizeRing(river.area, d);
+          for (let k = 0; k < rm.length; k++) if (rm[k]) z[k] = NaN;
+        }
+        const bx = lonToPx(breach[0], d.z) - d.px0, by = latToPx(breach[1], d.z) - d.py0;
+        const cell = groundPx(breach[1], d.z);
+        const r = Math.max(3, 200 / cell);
+        let best: number[] = [];
+        // breach cells: dry land within 60 m of the click; if the click is in the river, the nearest land
+        for (let rr = r; rr <= 600 / cell && best.length === 0; rr += 2)
+          for (let j = Math.floor(by - rr); j <= Math.ceil(by + rr); j++)
+            for (let i = Math.floor(bx - rr); i <= Math.ceil(bx + rr); i++) {
+              if (i < 0 || j < 0 || i >= d.nx || j >= d.ny || (i + 0.5 - bx) ** 2 + (j + 0.5 - by) ** 2 > rr * rr) continue;
+              if (Number.isFinite(z[j * d.nx + i]) && !best.includes(j * d.nx + i)) best.push(j * d.nx + i);
+            }
+        const dist = (k: number) => ((k % d.nx) + 0.5 - bx) ** 2 + (Math.floor(k / d.nx) + 0.5 - by) ** 2;
+        best = best.sort((a, b) => dist(a) - dist(b)).slice(0, 120);
+        if (!best.length) throw new Error('No dry land found next to this point. Click on the river bank.');
+        const T = hours * 3600;
+        inflow = { cells: Int32Array.from(best), tSec: [0, Math.min(900, T / 2), Math.max(T - 900, T / 2), T], q: [0, breachQ, breachQ, 0] };
+      } else {
+        mask = rasterizeRing(ring, d);
+      }
       const req: WorkerRequest = {
         input: {
           nx: d.nx,
@@ -229,7 +322,8 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
           dx: d.dx,
           z,
           rainMask: mask,
-          rainMm,
+          rainMm: mode === 'breach' ? 0 : rainMm,
+          inflow,
           rainSeconds: hours * 3600,
           cn: LOSS_CN[losses],
           manning: 0.06,
@@ -279,7 +373,7 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
       setError((e as Error).message);
       setStatus('error');
     }
-  }, [check, terrain, ring, rainMm, hours, afterHours, losses]);
+  }, [check, terrain, ring, rainMm, hours, afterHours, losses, mode, breach, river, breachQ]);
 
   // redraw whenever a new snapshot arrives during the run, or the domain changes
   useEffect(() => {
@@ -344,12 +438,13 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
       wet3: st.wetCells3cm * cell,
       maxDepth: st.maxDepth,
       maxSpeed: st.maxSpeed,
+      inflow: st.inflowVolume ?? 0,
     };
     // minute and nSnaps drive the recalculation
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [minute, nSnaps, domain]);
 
-  const raining = minute < hours * 60 && (status === 'running' || status === 'done');
+  const raining = mode === 'rain' && minute < hours * 60 && (status === 'running' || status === 'done');
   const rainRateMmH = raining ? rainMm / hours : 0;
 
   return {
@@ -390,6 +485,18 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     series,
     rainRateMmH,
     raining,
+    mode,
+    breach,
+    picking,
+    setPicking,
+    startPicking,
+    setBreach,
+    riverCusecs,
+    setRiverCusecs,
+    sharePct,
+    setSharePct,
+    breachQ,
+    riverLine: river?.line ?? null,
   };
 }
 

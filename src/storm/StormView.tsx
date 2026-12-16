@@ -3,6 +3,7 @@ import { fetchJson } from '../lib/data';
 import StormMap, { type Camera, type MapLabel } from './StormMap';
 import Timeline from './Timeline';
 import RainSky from './RainSky';
+import BreachPanel from '../components/BreachPanel';
 import { Marker, type Map as MlMap } from 'maplibre-gl';
 import type { FeatureCollection } from 'geojson';
 import { buildAgents, type AgentSummary } from './agents';
@@ -86,6 +87,7 @@ export default function StormView() {
   const setFloodType = (t: 'flash' | 'river') => {
     if (t === floodType) return;
     lastPick.current[floodType] = stormId;
+    test.clear();
     setFloodTypeRaw(t);
     setStormId(lastPick.current[t]);
     setPlaying(false);
@@ -441,9 +443,10 @@ export default function StormView() {
     if (r.length >= 3 && !test.drawing) f.push({ type: 'Feature', properties: { kind: 'area' }, geometry: { type: 'Polygon', coordinates: [[...r, r[0]]] } });
     if (test.drawing && r.length >= 2) f.push({ type: 'Feature', properties: { kind: 'path' }, geometry: { type: 'LineString', coordinates: r } });
     if (test.drawing) r.forEach((pt) => f.push({ type: 'Feature', properties: { kind: 'vertex' }, geometry: { type: 'Point', coordinates: pt } }));
+    if (test.mode === 'breach' && test.breach) f.push({ type: 'Feature', properties: { kind: 'vertex' }, geometry: { type: 'Point', coordinates: test.breach } });
     if (test.status === 'done') test.ponds.forEach((pd) => f.push({ type: 'Feature', properties: { kind: 'pond', rank: pd.rank }, geometry: { type: 'Point', coordinates: [pd.lng, pd.lat] } }));
     return f.length ? { type: 'FeatureCollection', features: f } : null;
-  }, [test.ring, test.drawing, test.status, test.ponds]);
+  }, [test.ring, test.drawing, test.status, test.ponds, test.mode, test.breach]);
   const [testVersion, setTestVersion] = useState(0);
   useEffect(() => { if (testLive) setTestVersion((v) => v + 1); }, [testLive, test.minute, test.status]);
 
@@ -504,13 +507,13 @@ export default function StormView() {
         <div className="flex min-h-[72vh] flex-col gap-2 lg:order-2 lg:min-h-0">
           <div className="relative min-h-[60vh] flex-1 overflow-hidden rounded-lg shadow lg:min-h-0">
             <StormMap
-              canvas={testLive && !isRiver ? test.canvas : diffCanvas ?? zoneCanvas ?? (chips.depth ? canvas : null)}
+              canvas={testLive ? test.canvas : diffCanvas ?? zoneCanvas ?? (chips.depth ? canvas : null)}
               coordinates={testLive && test.domain ? test.domain.coordinates : stats?.grid.coordinates ?? null}
               canvasVersion={canvasVersion + testVersion}
               padding={padding}
-              drawing={test.drawing}
+              drawing={test.drawing || test.picking}
               shapes={shapes}
-              onMapClick={(lng, lat) => { if (!test.drawing) return false; test.addPoint(lng, lat); return true; }}
+              onMapClick={(lng, lat) => { if (test.picking) { test.setBreach(lng, lat); setCamera({ center: [lng, lat], zoom: 12.6, pitch: 45, bearing: 0 }); return true; } if (!test.drawing) return false; test.addPoint(lng, lat); return true; }}
               onMapDblClick={() => { if (test.drawing && test.ring.length >= 4) test.finishDrawing(true); }}
               basemap={basemap}
               lowPower={lowPower}
@@ -547,7 +550,7 @@ export default function StormView() {
                 <p className="mt-0.5 text-[10px] text-slate-300">{isRiver ? `Ravi ${fNow?.inflow_m3s != null ? Math.round(fNow.inflow_m3s * 35.315).toLocaleString('en-US') : '—'} cusecs (dummy)` : rainNow > 0 ? `Raining ${rainNow.toFixed(0)} mm/h` : tMin >= storm.duration_h * 60 ? 'Rain has stopped' : 'Not raining'}</p>
               </div>
             )}
-            {test.ring.length >= 3 && !test.drawing && (
+            {test.ring.length >= 3 && !test.drawing && test.mode === 'rain' && (
               <div className="pointer-events-none absolute inset-0"><AreaRain map={mapObj} ring={test.ring} rateMmH={test.rainRateMmH} enabled={test.raining} /></div>
             )}
 
@@ -653,6 +656,7 @@ export default function StormView() {
                 <span className="block text-[10px] text-slate-500">Peak {(s.peak_cusecs ?? 0).toLocaleString('en-US')} cusecs ({(s.peak_m3s ?? 0).toLocaleString('en-US')} m³/s) · {s.sim_hours} h{!s.has_results && ' · not simulated yet'}</span>
               </button>
             ))}
+            <BreachPanel test={test} />
             <p className="pt-1 text-[11px] leading-snug text-slate-500">The Ravi enters at the north-east edge of the model and its flow rises to the peak at 12 h, then falls. Water stays in the river at first, then spills over the banks. No rain. Embankment breaches, barrages and drain backflow are not modelled. For scale: Aug 2025 peak at Shahdara was about 2.2 lakh cusecs (reported).</p>
           </div>
         )}
@@ -690,7 +694,7 @@ export default function StormView() {
         {/* ---------- right column: numbers ---------- */}
         <aside className="overflow-y-auto rounded-lg bg-white p-3 text-[11px] shadow lg:order-3">
         <p className="text-[15px] font-semibold text-slate-900">{fmtT(tMin)} <span className="text-[11px] font-normal text-slate-500">{clock(startH, tMin)}</span></p>
-        {testLive && <p className="mt-1 rounded bg-sky-50 p-1 text-[10px] text-sky-800">Map shows your rain test. These numbers are for the city-wide storm.</p>}
+        {testLive && <p className="mt-1 rounded bg-sky-50 p-1 text-[10px] text-sky-800">Map shows your {test.mode === 'breach' ? 'bank-breach test' : 'rain test'}. These numbers are for the city-wide storm.</p>}
         {isRiver ? (
           <>
             <Stat label="Ravi flow now (dummy)" v={fNow?.inflow_m3s != null ? Math.round(fNow.inflow_m3s * 35.315).toLocaleString('en-US') : '—'} u="cusecs" />

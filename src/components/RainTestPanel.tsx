@@ -200,7 +200,7 @@ export default function RainTestPanel({ test, map }: { test: RainTest; map: MlMa
 }
 
 /** A number box you can type freely in; the value is used once it is a valid number in range. */
-function NumField({ label, value, min, max, disabled, onChange }: { label: string; value: number; min: number; max: number; disabled: boolean; onChange: (v: number) => void }) {
+export function NumField({ label, value, min, max, disabled, onChange }: { label: string; value: number; min: number; max: number; disabled: boolean; onChange: (v: number) => void }) {
   const [text, setText] = useState(String(value));
   useEffect(() => { if (Number(text) !== value) setText(String(value)); }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
   const n = Number(text);
