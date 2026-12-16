@@ -86,6 +86,8 @@ export interface StormMapProps {
   camera: Camera | null;
   labels: MapLabel[];
   onProbe?: (lngLat: [number, number]) => string | null;
+  /** map click with what was clicked (building, road or open ground); return true to show it yourself instead of a popup */
+  onPick?: (lngLat: [number, number], kind: 'open' | 'road' | 'building') => boolean;
   /** map click while drawing; return true to consume the click */
   onMapClick?: (lng: number, lat: number) => boolean;
   onMapDblClick?: () => void;
@@ -232,6 +234,14 @@ export default function StormMap(p: StormMapProps) {
           void showPhoto(m, at, tok, g.type === 'Point' ? 0.0002 : 0.0006);
           return;
         }
+      }
+      if (live.current.onPick) {
+        const has = (ids: string[]) => ids.filter((id) => m.getLayer(id) && m.getLayoutProperty(id, 'visibility') !== 'none');
+        const b = has(['buildings', 'roofs', 'buildings-flat']);
+        const r = has(['roads-line', 'roads-case']);
+        const kind = b.length && m.queryRenderedFeatures(e.point, { layers: b }).length ? 'building'
+          : r.length && m.queryRenderedFeatures([[e.point.x - 3, e.point.y - 3], [e.point.x + 3, e.point.y + 3]], { layers: r }).length ? 'road' : 'open';
+        if (live.current.onPick([e.lngLat.lng, e.lngLat.lat], kind)) return;
       }
       const txt = live.current.onProbe?.([e.lngLat.lng, e.lngLat.lat]);
       if (txt) new Popup({ closeButton: true, maxWidth: '260px' }).setLngLat(e.lngLat).setHTML(txt).addTo(m);

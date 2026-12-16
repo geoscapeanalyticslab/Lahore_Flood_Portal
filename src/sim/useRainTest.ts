@@ -81,7 +81,8 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
   const shown = useRef<Uint16Array | null>(null);
   const colours = useMemo(lut, []);
   const canvas = useMemo(() => (typeof document === 'undefined' ? null : document.createElement('canvas')), []);
-  const SNAP_S = 120;
+  // seconds between stored snapshots: 2 min, longer for long runs so memory stays small (≤ ~360 snapshots)
+  const snapRef = useRef(120);
 
   useEffect(() => {
     if (!terrain?.metaPath) return;
@@ -120,6 +121,7 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
   /* ---- drawing ---- */
   const startDrawing = useCallback(() => {
     worker.current?.terminate();
+    snapRef.current = Math.max(120, Math.ceil(((hours + afterHours) * 3600) / 360 / 60) * 60);
     snaps.current = [];
     setNSnaps(0);
     setStatus('idle');
@@ -159,7 +161,7 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     (min: number) => {
       const s = snaps.current;
       if (!canvas || !domain || s.length === 0) return;
-      const pos = Math.min(Math.max((min * 60) / SNAP_S, 0), s.length - 1);
+      const pos = Math.min(Math.max((min * 60) / snapRef.current, 0), s.length - 1);
       const i = Math.min(Math.floor(pos), Math.max(0, s.length - 2));
       const f = s.length > 1 ? pos - i : 0;
       const A = s[i];
@@ -192,7 +194,7 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
   );
 
   const totalMin = (hours + afterHours) * 60;
-  const lastMin = nSnaps > 0 ? ((nSnaps - 1) * SNAP_S) / 60 : 0;
+  const lastMin = nSnaps > 0 ? ((nSnaps - 1) * snapRef.current) / 60 : 0;
 
   const setMinute = useCallback(
     (m: number) => {
@@ -233,7 +235,7 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
           manning: 0.06,
           totalSeconds: (hours + afterHours) * 3600,
         },
-        snapshotSeconds: SNAP_S,
+        snapshotSeconds: snapRef.current,
       };
       const w = new Worker(new URL('./floodWorker.ts', import.meta.url), { type: 'module' });
       worker.current = w;
@@ -245,7 +247,7 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
           const count = snaps.current.length;
           setNSnaps(count);
           setProgress(m.progress);
-          const live = ((count - 1) * SNAP_S) / 60;
+          const live = ((count - 1) * snapRef.current) / 60;
           minuteRef.current = live;
           setMinuteState(live);
         } else if (m.kind === 'done') {
@@ -330,7 +332,7 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
   const stats = useMemo(() => {
     const s = snaps.current;
     if (!s.length || !domain) return null;
-    const i = Math.min(s.length - 1, Math.round((minute * 60) / SNAP_S));
+    const i = Math.min(s.length - 1, Math.round((minute * 60) / snapRef.current));
     const st = s[i].stats;
     const cell = (domain.dx * domain.dx) / 1e6;
     return {

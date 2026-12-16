@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type { Map as MlMap } from 'maplibre-gl';
 import Chart from './Chart';
 import { Card } from './ui';
@@ -63,26 +64,23 @@ export default function RainTestPanel({ test, map }: { test: RainTest; map: MlMa
       <div className="mt-4 space-y-2">
         <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">2. The rain</p>
         <div className="grid grid-cols-3 gap-2">
-          <label className="text-xs text-slate-600">
-            Rain (mm)
-            <input type="number" min={5} max={300} step={5} value={test.rainMm} disabled={busy}
-              onChange={(e) => test.setRainMm(Math.min(300, Math.max(5, Number(e.target.value) || 5)))}
-              className="mt-0.5 w-full rounded border border-slate-300 px-2 py-1 text-sm tabular-nums focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500" />
-          </label>
-          <label className="text-xs text-slate-600">
-            Over (hours)
-            <input type="number" min={0.5} max={12} step={0.5} value={test.hours} disabled={busy}
-              onChange={(e) => test.setHours(Math.min(12, Math.max(0.5, Number(e.target.value) || 0.5)))}
-              className="mt-0.5 w-full rounded border border-slate-300 px-2 py-1 text-sm tabular-nums focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500" />
-          </label>
-          <label className="text-xs text-slate-600">
-            Then watch (h)
-            <input type="number" min={0} max={6} step={0.5} value={test.afterHours} disabled={busy}
-              onChange={(e) => test.setAfterHours(Math.min(6, Math.max(0, Number(e.target.value) || 0)))}
-              className="mt-0.5 w-full rounded border border-slate-300 px-2 py-1 text-sm tabular-nums focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500" />
-          </label>
+          <NumField label="Rain (mm)" value={test.rainMm} min={0.1} max={5000} disabled={busy} onChange={test.setRainMm} />
+          <NumField label="Over (hours)" value={test.hours} min={0.1} max={168} disabled={busy} onChange={test.setHours} />
+          <NumField label="Then watch (h)" value={test.afterHours} min={0} max={72} disabled={busy} onChange={test.setAfterHours} />
         </div>
-        <p className="text-[11px] text-slate-500">{nf(test.rainMm / test.hours, 1)} mm/h. The project's S1 storm is 30 mm over 2 h.</p>
+        <div className="flex flex-wrap gap-1">
+          {[[30, 2], [74, 3], [142, 6], [300, 12], [500, 24]].map(([mm, h]) => (
+            <button key={`${mm}-${h}`} type="button" disabled={busy} onClick={() => { test.setRainMm(mm); test.setHours(h); }}
+              className={`rounded-full border px-2 py-0.5 text-[10px] ${test.rainMm === mm && test.hours === h ? 'border-sky-500 bg-sky-50 text-sky-800' : 'border-slate-300 text-slate-600 hover:bg-slate-50'}`}>
+              {mm} mm / {h} h
+            </button>
+          ))}
+        </div>
+        <p className="text-[11px] text-slate-500">
+          {nf(test.rainMm / test.hours, 1)} mm/h on average. For scale: the 1-in-10-year Lahore storm is 74 mm in 3 h, the 1-in-50-year 142 mm in 6 h.
+          {test.rainMm / test.hours > 150 && <span className="text-amber-700"> Far heavier than Lahore’s design storms.</span>}
+          {test.hours + test.afterHours > 24 && <span className="text-amber-700"> A long run takes longer to compute.</span>}
+        </p>
         <label className="block text-xs text-slate-600">
           Water soaking into the ground
           <select value={test.losses} disabled={busy} onChange={(e) => test.setLosses(e.target.value as Losses)}
@@ -198,5 +196,22 @@ export default function RainTestPanel({ test, map }: { test: RainTest; map: MlMa
         </ul>
       </details>
     </Card>
+  );
+}
+
+/** A number box you can type freely in; the value is used once it is a valid number in range. */
+function NumField({ label, value, min, max, disabled, onChange }: { label: string; value: number; min: number; max: number; disabled: boolean; onChange: (v: number) => void }) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => { if (Number(text) !== value) setText(String(value)); }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
+  const n = Number(text);
+  const ok = text.trim() !== '' && Number.isFinite(n) && n >= min && n <= max;
+  return (
+    <label className="text-xs text-slate-600">
+      {label}
+      <input type="number" inputMode="decimal" step="any" min={min} max={max} value={text} disabled={disabled}
+        onChange={(e) => { setText(e.target.value); const v = Number(e.target.value); if (e.target.value.trim() !== '' && Number.isFinite(v) && v >= min && v <= max) onChange(v); }}
+        onBlur={() => { if (!ok) setText(String(value)); }}
+        className={`mt-0.5 w-full rounded border px-2 py-1 text-sm tabular-nums focus:outline-none focus:ring-1 ${ok ? 'border-slate-300 focus:border-sky-500 focus:ring-sky-500' : 'border-amber-400 focus:ring-amber-400'}`} />
+    </label>
   );
 }

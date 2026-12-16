@@ -3,7 +3,7 @@ import { fetchJson } from '../lib/data';
 import StormMap, { type Camera, type MapLabel } from './StormMap';
 import Timeline from './Timeline';
 import RainSky from './RainSky';
-import type { Map as MlMap } from 'maplibre-gl';
+import { Marker, type Map as MlMap } from 'maplibre-gl';
 import type { FeatureCollection } from 'geojson';
 import { buildAgents, type AgentSummary } from './agents';
 import { mapillaryToken } from '../config/mapillaryToken';
@@ -17,6 +17,7 @@ import { useRainTest } from '../sim/useRainTest';
 import type { LayerConfig } from '../lib/types';
 import CompareTab, { type CompareState } from './CompareTab';
 import RoadmapSection from './RoadmapSection';
+import DepthCard, { type DepthInfo, type PlaceKind } from './DepthCard';
 
 const MLY = mapillaryToken();
 import { DEPTH_STOPS, HAZARD, hazardClass, loadFrame, loadMaxDepth, paintDifference, paint, type Frame, type PaintMode, type StormIndex, type StormStats } from './frames';
@@ -270,6 +271,16 @@ export default function StormView() {
     return `<b>${(cm / 100).toFixed(2)} m deep</b>, moving ${v.toFixed(2)} m/s<br>at ${fmtT(tMin)} (${clock(startH, tMin)})<br><span style="display:inline-block;width:9px;height:9px;background:${hz.color};margin-right:4px"></span>${hz.label}: ${hz.who}<br><span style="color:#64748b;font-size:11px">Model cell ${stats.grid.dx_m.toFixed(0)} m — uncalibrated</span>`;
   }, [stats, tMin, startH, depthAt]);
 
+  /* ---- click card: a person / car / house filled to the water depth at the clicked point ---- */
+  const [pick, setPick] = useState<{ lng: number; lat: number; kind: PlaceKind } | null>(null);
+  const peakArr = useRef<{ id: string; a: Uint16Array } | null>(null);
+  useEffect(() => {
+    if (!stats) return;
+    const id = stats.storm.id;
+    if (peakArr.current?.id === id) return;
+    loadMaxDepth(id).then((a) => { peakArr.current = { id, a }; }).catch(() => {});
+  }, [stats]);
+
   /* ---- illustrative people & vehicles ---- */
   const [mapObj, setMapObjState] = useState<MlMap | null>(null);
   const mapObjRef = useRef<MlMap | null>(null);
@@ -465,6 +476,31 @@ export default function StormView() {
   /* ---- draw your own rain area (the browser model) ---- */
   const test = useRainTest(TERRAIN, 'data/boundary/lahore_district.geojson');
   const testLive = (test.status === 'running' || test.status === 'done') && !!test.domain && !!test.canvas;
+  const pickInfo: DepthInfo | null = (() => {
+    if (!pick) return null;
+    if (testLive) {
+      return { kind: pick.kind, depthM: test.depthAt(pick.lng, pick.lat), speedMs: null, peakM: null,
+        when: `T+${Math.floor(test.minute / 60)}:${String(Math.round(test.minute % 60)).padStart(2, '0')}`, source: 'Your rain test' };
+    }
+    if (!stats || !storm) return null;
+    const w = depthAt(pick.lng, pick.lat);
+    let peak: number | null = null;
+    if (w && peakArr.current?.id === stats.storm.id) {
+      const { z, nx } = stats.grid;
+      const i = Math.floor(lonToPx(pick.lng, z) - lonToPx(stats.grid.coordinates[0][0], z));
+      const j = Math.floor(latToPx(pick.lat, z) - latToPx(stats.grid.coordinates[0][1], z));
+      peak = peakArr.current.a[j * nx + i] / 100;
+    }
+    return { kind: pick.kind, depthM: w ? w.d : null, speedMs: w ? w.v : null, peakM: peak, when: `${fmtT(tMin)} since the rain began`, source: storm.name };
+  })();
+  // a small pin where the person clicked
+  useEffect(() => {
+    if (!mapObj || !pick) return;
+    const el = document.createElement('div');
+    el.style.cssText = 'width:14px;height:14px;border-radius:50%;background:#2f8fd8;border:2px solid #fff;box-shadow:0 0 0 4px rgba(47,143,216,.35),0 1px 4px rgba(0,0,0,.4)';
+    const mk = new Marker({ element: el }).setLngLat([pick.lng, pick.lat]).addTo(mapObj);
+    return () => { mk.remove(); };
+  }, [mapObj, pick]);
   const shapes = useMemo<FeatureCollection | null>(() => {
     const f: FeatureCollection['features'] = [];
     const r = test.ring;
@@ -553,6 +589,7 @@ export default function StormView() {
               onMap={setMapObj}
               camera={camera}
               labels={[...labels, ...(chips.zones ? pools : []), ...(stepLabel && step >= 0 ? [stepLabel] : [])]}
+              onPick={(ll, kind) => { setPick({ lng: ll[0], lat: ll[1], kind }); return true; }}
               onProbe={(ll) => {
                 if (testLive) {
                   const d = test.depthAt(ll[0], ll[1]);
@@ -562,6 +599,7 @@ export default function StormView() {
                 return onProbe(ll);
               }}
             />
+            {pickInfo && <DepthCard info={pickInfo} onClose={() => setPick(null)} />}
             <RainSky rateMmH={testLive ? 0 : playing || tMin > 0 ? rainNow : 0} lightning={chips.lightning && !lowPower} wetness={testLive || !storm ? 0 : wetness(storm, tMin)} lowPower={lowPower} />
             {/* always visible on the map: what this is, and how long the storm has been running */}
             <div className="pointer-events-none absolute left-2 top-2 z-10 flex flex-col items-start gap-1">
