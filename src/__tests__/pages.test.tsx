@@ -166,7 +166,7 @@ describe('Rain test panel', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Your rain' }));
     // the area is drawn by hand only — no place search
     expect(document.body.textContent).not.toContain('Find a place');
-    const run = screen.getByRole('button', { name: /Make it rain/ });
+    const run = screen.getByRole('button', { name: '☔ Make it rain' });
     expect((run as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: /Draw an area/ }));
     expect(document.body.textContent).toContain('Click on the map to add corners');
