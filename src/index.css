@@ -236,3 +236,40 @@ body {
 }
 .fis-tabs { scrollbar-width: none; }
 .fis-tabs::-webkit-scrollbar { display: none; }
+
+/* ---- bigger, clearer text everywhere in the dashboard ---- */
+.fis-app .text-\[8px\] { font-size: 10px !important; }
+.fis-app .text-\[9px\] { font-size: 11px !important; }
+.fis-app .text-\[10px\] { font-size: 12px !important; }
+.fis-app .text-\[11px\] { font-size: 13px !important; }
+.fis-app .text-\[12px\] { font-size: 14px !important; }
+.fis-app .text-\[12\.5px\] { font-size: 14px !important; }
+.fis-app .text-\[13px\] { font-size: 15px !important; }
+.fis-app .text-\[14px\] { font-size: 16px !important; }
+.fis-app .text-\[15px\] { font-size: 17px !important; }
+.fis-app .text-\[16px\] { font-size: 18px !important; }
+.fis-app .text-\[17px\] { font-size: 20px !important; }
+.fis-tabs button { font-size: 14px; }
+.fis-seg button { font-size: 12.5px; padding: 4px 9px; }
+.fis-bar { font-size: 13px; }
+.fis-input { font-size: 14px; }
+.fis-tag { font-size: 12px; }
+.fis-scn-card { font-size: 13px; }
+.fis-scn-card b { font-size: 14px; }
+.fis-bubble { width: 40px; height: 40px; font-size: 14px; }
+.fis-bubble small { font-size: 10px; }
+@media (min-width: 1024px) { .fis-grid { grid-template-columns: 360px minmax(0, 1fr) 320px; } }
+@media (max-width: 1500px) { .fis-tabs button { font-size: 13px; } }
+
+/* large and very large screens: scale the panels (not the map itself) */
+@media (min-width: 1800px) {
+  .fis-grid { grid-template-columns: 470px minmax(0, 1fr) 420px; }
+  .fis-panel, .fis-header, .fis-bar, .fis-legend, #details, .fis-landing-left > * { zoom: 1.25; }
+  .fis-grid { height: calc(100vh - 70px); }
+}
+@media (min-width: 2300px) {
+  .fis-grid { grid-template-columns: 560px minmax(0, 1fr) 500px; }
+  .fis-panel, .fis-header, .fis-bar, .fis-legend, #details, .fis-landing-left > * { zoom: 1.5; }
+  .fis-grid { height: calc(100vh - 84px); }
+}
+.fis-landing-left .text-\[44px\] { font-size: 52px !important; }

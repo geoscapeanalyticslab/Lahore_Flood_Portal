@@ -69,7 +69,7 @@ export default function Landing({ onOpen }: { onOpen: (tab: FisTab, run?: boolea
             </button>
           ))}
         </div>
-        <button onClick={() => onOpen('overview')} className="mt-6 rounded-md bg-teal-400 px-5 py-2.5 text-[14px] font-semibold text-slate-900 hover:bg-teal-300">Open the dashboard →</button>
+        <button onClick={() => onOpen('overview')} className="mt-6 max-w-xl rounded-md bg-teal-400 px-5 py-2.5 text-[14px] font-semibold text-slate-900 hover:bg-teal-300">Open the dashboard →</button>
         <p className="mt-auto pt-6 text-[10px] text-slate-500">Department figures are demo data. Flood model uncalibrated — not for emergency use. © OpenStreetMap contributors · GEM-15 (Google) · WorldPop.</p>
       </div>
       <div className="fis-landing-right"><IsoCity /></div>
