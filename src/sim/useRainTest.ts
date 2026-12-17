@@ -67,6 +67,7 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
   const [error, setError] = useState<string | null>(null);
   const [minute, setMinuteState] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [loopSeconds, setLoopSeconds] = useState(60); // playback: the whole run in this many seconds
   const [ponds, setPonds] = useState<Pond[]>([]);
   const [runtime, setRuntime] = useState<number | null>(null);
   const [series, setSeries] = useState<{ minute: number; stored: number; out: number }[]>([]);
@@ -133,7 +134,8 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
         const dmin = Math.min(...river.line.map(([x, y]) => Math.hypot((x - breach[0]) * kmLon, (y - breach[1]) * kmLat)));
         if (dmin > 2) return { ok: false, message: `This point is ${dmin.toFixed(1)} km from the Ravi. Click on or next to the river bank.`, plan: null };
       }
-      const p = planDomain(ring, terrainMeta.maxzoom, terrainMeta.bounds);
+      // the full GEM-15 resolution (~16 m) for the breach, on a larger grid
+      const p = planDomain(ring, terrainMeta.maxzoom, terrainMeta.bounds, 780, true);
       if ('error' in p) return { ok: false, message: p.error, plan: null };
       return { ok: true, message: null, plan: p };
     }
@@ -292,11 +294,40 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
       if (mode === 'breach' && breach) {
         mask = new Uint8Array(d.nx * d.ny); // no rain
         // the river itself is a wall: the model follows only the water that leaves through the breach
+        const bx = lonToPx(breach[0], d.z) - d.px0, by = latToPx(breach[1], d.z) - d.py0;
         if (river) {
           const rm = rasterizeRing(river.area, d);
           for (let k = 0; k < rm.length; k++) if (rm[k]) z[k] = NaN;
+          // only the bank that breaks: every cell on the other side of the river's centreline
+          // is closed, so the water spreads from the chosen side only
+          const P = river.line.map(([lo, la]) => [lonToPx(lo, d.z) - d.px0, latToPx(la, d.z) - d.py0] as [number, number]);
+          const pad = 200;
+          const segs: number[][] = [];
+          for (let a = 0; a + 1 < P.length; a++) {
+            const [x0, y0] = P[a], [x1, y1] = P[a + 1];
+            if (Math.max(x0, x1) < -pad || Math.min(x0, x1) > d.nx + pad || Math.max(y0, y1) < -pad || Math.min(y0, y1) > d.ny + pad) continue;
+            segs.push([x0, y0, x1, y1]);
+          }
+          const side = (x: number, y: number) => {
+            let best = Infinity, sg = 0;
+            for (const [x0, y0, x1, y1] of segs) {
+              const vx = x1 - x0, vy = y1 - y0, L2 = vx * vx + vy * vy || 1;
+              const t = Math.max(0, Math.min(1, ((x - x0) * vx + (y - y0) * vy) / L2));
+              const ex = x - (x0 + t * vx), ey = y - (y0 + t * vy);
+              const d2 = ex * ex + ey * ey;
+              if (d2 < best) { best = d2; sg = Math.sign(vx * (y - y0) - vy * (x - x0)); }
+            }
+            return sg;
+          };
+          if (segs.length) {
+            const mine = side(bx, by);
+            for (let j = 0; j < d.ny; j++)
+              for (let i = 0; i < d.nx; i++) {
+                const k = j * d.nx + i;
+                if (Number.isFinite(z[k]) && side(i + 0.5, j + 0.5) !== mine) z[k] = NaN;
+              }
+          }
         }
-        const bx = lonToPx(breach[0], d.z) - d.px0, by = latToPx(breach[1], d.z) - d.py0;
         const cell = groundPx(breach[1], d.z);
         const r = Math.max(3, 200 / cell);
         let best: number[] = [];
@@ -386,7 +417,6 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     let raf = 0;
     let last = performance.now();
     let ui = 0;
-    const loopSeconds = 30;
     if (minuteRef.current >= lastMin) minuteRef.current = 0;
     const tick = (now: number) => {
       const dt = (now - last) / 1000;
@@ -406,7 +436,7 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing, status, lastMin, draw]);
+  }, [playing, status, lastMin, draw, loopSeconds]);
 
   const depthAt = useCallback(
     (lng: number, lat: number): number | null => {
@@ -485,6 +515,8 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     series,
     rainRateMmH,
     raining,
+    loopSeconds,
+    setLoopSeconds,
     mode,
     breach,
     picking,

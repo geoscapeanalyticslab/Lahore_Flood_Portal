@@ -113,10 +113,10 @@ afterEach(cleanup);
 
 const ROUTES: [string, string, string[]][] = [
   // path, a string that must appear, extra strings that must appear
-  ['/', 'Flood depth and warnings', ['Storms', 'Compare', 'Your rain', 'Alerts', 'About data', 'DEMO – Uncalibrated, not for decisions or emergency use', 'Full Lahore', 'Severe storm (1 in 10 years)', '74 mm / 3 h', 'Raining now', 'Flooded ≥ 15 cm', 'Out of bank', 'Hazard', 'Where water collects', 'Lightning', 'Ahmed', 'Street map', 'Time since the rain began', 'Street photos', 'Riverine (Ravi)', 'Traffic', 'What would make this portal real and ready for decisions', 'What would make it real?', 'Flash flood (rain)']],
+  ['/', 'Flood Intelligence System', ['Overview', 'Rainfall Forecast', 'Urban Flooding', 'Riverine Flooding', 'Cameras', 'Departments', 'Response', 'Demo Data', 'Run Scenario', 'Key figures', 'Active alerts', 'Legend & layers', 'PMD rain forecast', 'Full Lahore', 'Street map', 'Street photos', 'Max rain next 2 h (PMD)', 'Lakshmi Chowk']],
   // every old address now opens the one dashboard
-  ['/map', 'Flood depth and warnings', []],
-  ['/scenarios', 'Flood depth and warnings', []],
+  ['/map', 'Flood Intelligence System', []],
+  ['/scenarios', 'Flood Intelligence System', []],
 ];
 
 describe('every route renders with real data', () => {
@@ -162,6 +162,7 @@ async function renderAt(path: string) {
 describe('Rain test panel', () => {
   it('asks for an area before it will run', async () => {
     await renderAt('/');
+    fireEvent.click(screen.getByRole('tab', { name: 'Urban Flooding' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Your rain' }));
     // the area is drawn by hand only — no place search
     expect(document.body.textContent).not.toContain('Find a place');
@@ -171,6 +172,35 @@ describe('Rain test panel', () => {
     expect(document.body.textContent).toContain('Click on the map to add corners');
     const finish = screen.getByRole('button', { name: /Finish area/ });
     expect((finish as HTMLButtonElement).disabled).toBe(true); // fewer than 3 corners
+  });
+});
+
+describe('Flood Intelligence System tabs', () => {
+  it('every tab opens with its content, and the legend lists what is on the map', async () => {
+    await renderAt('/');
+    const want: [string, string[]][] = [
+      ['Rainfall Forecast', ['PMD forecast', 'Hourly', 'Very heavy (50+ mm)']],
+      ['Urban Flooding', ['Urban flooding', 'Storms', 'Your rain', 'Severe storm (1 in 10 years)', 'Flood-prone spots (water depth)', 'WASA disposal stations', 'Modelled water depth']],
+      ['Riverine Flooding', ['Riverine risk zones', 'Very High', 'What if the bank breaks?', 'Relief shelters']],
+      ['Cameras', ['Demo Feed', 'Flood cameras', 'Online']],
+      ['Departments', ['Rescue 1122', 'Incidents', 'First aid kits']],
+      ['Response', ['Forecast-to-response scenario', 'Run Scenario', 'Actions', 'Union Councils']],
+    ];
+    for (const [tab, texts] of want) {
+      fireEvent.click(screen.getByRole('tab', { name: tab }));
+      await waitFor(() => { for (const t of texts) expect(document.body.textContent, `${tab}: ${t}`).toContain(t); });
+    }
+    // switching a layer off removes it from the legend
+    fireEvent.click(screen.getByRole('tab', { name: 'Departments' }));
+    fireEvent.click(screen.getByLabelText('Hide Relief shelters'));
+    expect(screen.queryByLabelText('Hide Relief shelters')).toBeNull();
+  });
+  it('Run Scenario starts the countdown, the risk and the actions', async () => {
+    await renderAt('/');
+    fireEvent.click(screen.getAllByRole('button', { name: /Run Scenario/ })[0]);
+    await waitFor(() => expect(document.body.textContent).toContain('Rain window left'));
+    const text = document.body.textContent ?? '';
+    for (const t of ['Severe risk', 'Roads to avoid', 'Pending', 'Alert: Lakshmi Chowk', 'People in alert UCs']) expect(text).toContain(t);
   });
 });
 

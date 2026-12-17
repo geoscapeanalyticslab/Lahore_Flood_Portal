@@ -67,8 +67,8 @@ export const MAX_CELLS_PER_SIDE = 460;
  * Grid for a rain polygon: its bounding box plus a margin for the water to run
  * into, at the finest terrain zoom that keeps the grid a workable size.
  */
-export function planDomain(ring: Ring, maxZoom: number, bounds: [number, number, number, number]): Domain | { error: string } {
-  for (let z = maxZoom; z >= maxZoom - 1; z--) {
+export function planDomain(ring: Ring, maxZoom: number, bounds: [number, number, number, number], maxCells = MAX_CELLS_PER_SIDE, finestOnly = false): Domain | { error: string } {
+  for (let z = maxZoom; z >= maxZoom - (finestOnly ? 0 : 1); z--) {
     const xs = ring.map(([lng]) => lonToPx(lng, z));
     const ys = ring.map(([, lat]) => latToPx(lat, z));
     const w = Math.max(...xs) - Math.min(...xs);
@@ -85,7 +85,7 @@ export function planDomain(ring: Ring, maxZoom: number, bounds: [number, number,
     const py1 = Math.min(by1, Math.ceil(Math.max(...ys) + margin));
     const nx = px1 - px0;
     const ny = py1 - py0;
-    if (nx <= MAX_CELLS_PER_SIDE && ny <= MAX_CELLS_PER_SIDE) {
+    if (nx <= maxCells && ny <= maxCells) {
       const latc = pxToLat(py0 + ny / 2, z);
       return {
         z,
