@@ -113,7 +113,7 @@ afterEach(cleanup);
 
 const ROUTES: [string, string, string[]][] = [
   // path, a string that must appear, extra strings that must appear
-  ['/', 'Flood Intelligence System', ['Overview', 'Rainfall Forecast', 'Urban Flooding', 'Riverine Flooding', 'Cameras', 'Departments', 'Response', 'Demo Data', 'Run Scenario', 'Key figures', 'Active alerts', 'Legend & layers', 'PMD rain forecast', 'Full Lahore', 'Street map', 'Street photos', 'Max rain next 2 h (PMD)', 'Lakshmi Chowk']],
+  ['/', 'Flood Intelligence System', ['Overview', 'Rainfall Forecast', 'Urban Flooding', 'Riverine Flooding', 'Cameras', 'Departments', 'Response', 'Demo Data', 'Run Scenario', 'Key figures', 'Active alerts', 'Legend & layers', 'PMD rain forecast', 'Full Lahore', 'Street map', 'Street photos', 'Max rain next 2 h (PMD)', 'Lakshmi Chowk', 'Open the dashboard', 'What do you want to see?']],
   // every old address now opens the one dashboard
   ['/map', 'Flood Intelligence System', []],
   ['/scenarios', 'Flood Intelligence System', []],

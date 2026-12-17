@@ -178,7 +178,7 @@ export default function FisLayers({ map, data, show, plan, t, selected, onSelect
     }
     const left = Math.max(0, plan.hours * 60 - t);
     const hh = Math.floor(left / 60), mm = Math.floor(left % 60), ss = Math.floor((left * 60) % 60);
-    scn.current.el.innerHTML = `<span class="fis-pulse"></span><div class="fis-scn-card"><b>${plan.rainMm} mm / ${plan.hours} h</b><span>${left > 0 ? `${hh}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')} left` : 'Rain window over'}</span></div>`;
+    scn.current.el.innerHTML = `<span class="fis-pulse"></span><div class="fis-scn-card"><b>PMD alert: ${plan.rainMm} mm in ${plan.hours} h</b><span>Dashed circle = ${plan.radiusKm} km around ${plan.hot.name}</span><span>${left > 0 ? `Rain ends in ${hh}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}` : 'Rain over — pumps draining'}</span></div>`;
   }, [map, active, plan, t, show.scenario]);
   useEffect(() => () => { scn.current?.m.remove(); scn.current = null; }, [map]);
 

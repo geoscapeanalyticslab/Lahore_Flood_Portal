@@ -1,4 +1,5 @@
 import { nf } from '../lib/format';
+import { HAZARD } from '../storm/frames';
 import { NumField } from './RainTestPanel';
 import type { RainTest } from '../sim/useRainTest';
 
@@ -15,17 +16,18 @@ export default function BreachPanel({ test }: { test: RainTest }) {
   return (
     <div className="mt-3 rounded-md border border-slate-200 p-2 text-[11px]">
       <p className="text-[12px] font-semibold text-slate-900">What if the bank breaks?</p>
-      <p className="mt-0.5 leading-snug text-slate-500">Pick a point on the Ravi bank, set the river flow, and watch where the water spreads (flood extent). Runs in your browser.</p>
+      <p className="mt-0.5 leading-snug text-slate-500">Draw a rectangle on the Ravi bank where it breaks, set the river flow, and watch the water pour out and spread. When it is done the dangerous zones show. Runs in your browser.</p>
 
       <div className="mt-2 flex flex-wrap gap-1.5">
         <button type="button" disabled={busy} onClick={test.startPicking}
           className={`rounded-full border px-2.5 py-1 ${test.picking ? 'border-amber-500 bg-amber-50 text-amber-900' : 'border-slate-300 text-slate-700 hover:bg-slate-50'}`}>
-          📍 {test.breach ? 'Pick another point' : 'Pick the breach point'}
+          ▭ {test.breach ? 'Draw another breach' : 'Draw the breach'}
         </button>
         {on && test.breach && <button type="button" disabled={busy} onClick={test.clear} className="rounded-full border border-slate-300 px-2.5 py-1 text-slate-600 hover:bg-slate-50">Clear</button>}
       </div>
-      {test.picking && <p className="mt-1.5 rounded bg-amber-50 p-1.5 text-amber-900">Click on the map, on or next to the Ravi bank (zoom in for a precise spot).</p>}
-      {on && test.breach && <p className="mt-1.5 text-slate-600">Breach at {test.breach[1].toFixed(4)}, {test.breach[0].toFixed(4)} · model area {test.check.plan ? `${nf((test.check.plan.nx * test.check.plan.dx) / 1000, 0)} × ${nf((test.check.plan.ny * test.check.plan.dx) / 1000, 0)} km on GEM-15 terrain, ${nf(test.check.plan.dx, 0)} m cells` : 'around it'}. Water leaves the river on this side only.</p>}
+      {test.picking && <p className="mt-1.5 rounded bg-amber-50 p-1.5 text-amber-900">{test.rectStart ? 'Now click the opposite corner of the breach.' : 'Zoom in on the Ravi bank, then click one corner of the breach, then the opposite corner. The side of the river you draw on is the side that floods.'}</p>}
+      {on && test.breachRect && <p className="mt-1.5 text-slate-600">Breach about {nf(Math.max(Math.abs(test.breachRect[1][0] - test.breachRect[0][0]) * 111320 * Math.cos((31.5 * Math.PI) / 180), Math.abs(test.breachRect[1][1] - test.breachRect[0][1]) * 111320), 0)} m long.</p>}
+      {on && test.breach && <p className="mt-1.5 text-slate-600">Centre {test.breach[1].toFixed(4)}, {test.breach[0].toFixed(4)} · model area {test.check.plan ? `${nf((test.check.plan.nx * test.check.plan.dx) / 1000, 0)} × ${nf((test.check.plan.ny * test.check.plan.dx) / 1000, 0)} km on GEM-15 terrain, ${nf(test.check.plan.dx, 0)} m cells` : 'around it'}. Water leaves the river on this side only.</p>}
       {on && test.check.message && <p className="mt-1.5 rounded border border-amber-300 bg-amber-50 p-1.5 text-amber-900">{test.check.message}</p>}
 
       <div className="mt-2 grid grid-cols-2 gap-1.5">
@@ -48,6 +50,9 @@ export default function BreachPanel({ test }: { test: RainTest }) {
         className="mt-2 w-full rounded-md bg-amber-600 px-2 py-1.5 font-medium text-white disabled:opacity-40">
         {on && test.status === 'loading' ? 'Reading the terrain…' : on && test.status === 'running' ? `Water spreading… ${Math.round(test.progress * 100)}%` : '🌊 Break the bank'}
       </button>
+      {busy && (
+        <button type="button" onClick={test.stop} className="mt-1.5 w-full rounded-md border border-rose-400 px-2 py-1 font-medium text-rose-700">■ Stop now (keep the water so far)</button>
+      )}
       {on && test.status === 'error' && <p className="mt-1.5 rounded border border-rose-300 bg-rose-50 p-1.5 text-rose-900">{test.error}</p>}
 
       {s && (on && (test.status === 'running' || done)) && (
@@ -67,6 +72,22 @@ export default function BreachPanel({ test }: { test: RainTest }) {
             ))}
             <span className="ml-1 text-slate-500">· zoom in on the light-blue edge to watch the water move</span>
           </div>
+          {done && test.hazard && (
+            <div>
+              <div className="flex gap-1">
+                <button type="button" onClick={() => test.setDanger(false)} className={`flex-1 rounded-md border px-2 py-1 ${!test.danger ? 'border-amber-500 bg-amber-50 text-amber-900' : 'border-slate-300 text-slate-600'}`}>Water</button>
+                <button type="button" onClick={() => test.setDanger(true)} className={`flex-1 rounded-md border px-2 py-1 ${test.danger ? 'border-rose-500 bg-rose-50 text-rose-800' : 'border-slate-300 text-slate-600'}`}>⚠ Dangerous zones</button>
+              </div>
+              {test.danger && (
+                <div className="mt-1.5 space-y-0.5">
+                  <p className="text-[10px] text-slate-500">Worst danger each place reached (water depth × speed, ARR 2019):</p>
+                  {HAZARD.map((h) => (
+                    <p key={h.cls} className="flex items-center gap-1.5 text-[10px]"><span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: h.color }} /><b className="w-6">{h.label}</b><span className="flex-1 text-slate-600">{h.who}</span><span className="tabular-nums text-slate-500">{nf(test.hazard!.areaKm2[h.cls], 2)} km²</span></p>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           <p className={`rounded px-1.5 py-0.5 ${openNow ? 'bg-amber-50 text-amber-900' : 'bg-slate-100 text-slate-600'}`}>{openNow ? 'Breach open — water pouring out' : 'Breach closed — water still spreading'}</p>
           <div className="grid grid-cols-3 gap-1.5">
             {[

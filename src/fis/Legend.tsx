@@ -10,7 +10,7 @@ export const LAYER_LABEL: Record<LayerKey, string> = {
   depth: 'Modelled water depth', hazard: 'Flood hazard (ARR 2019)', collects: 'Where water collects', natural: 'River, canal, pond (mapped)',
   forecast: 'PMD rain forecast', hotspots: 'Flood-prone spots (water depth)', rescue: 'Rescue 1122 stations', wasa: 'WASA disposal stations',
   shelters: 'Relief shelters', cameras: 'Flood cameras', incidents: 'Incidents (1122)', ucs: 'Union Council areas', zones: 'Riverine risk zones',
-  scenario: 'Forecast alert area', avoid: 'Roads to avoid', traffic: 'Traffic (illustrative)', people: 'People & vehicles (illustrative)',
+  scenario: 'PMD alert area (dashed circle)', avoid: 'Roads to avoid', traffic: 'Traffic (illustrative)', people: 'People & vehicles (illustrative)',
 };
 
 function Swatch({ k }: { k: LayerKey }) {

@@ -94,13 +94,13 @@ export const HAZARD = [
 ];
 const HAZ_RGB = HAZARD.map((h) => [parseInt(h.color.slice(1, 3), 16), parseInt(h.color.slice(3, 5), 16), parseInt(h.color.slice(5, 7), 16)]);
 
-/** depth legend (blue) */
+/** depth legend: cyan (shallow) → blue → purple → magenta (deep), as flood viewers use */
 export const DEPTH_STOPS = [
-  { m: 0.03, color: '#a9dcf2', label: '3 cm' },
-  { m: 0.15, color: '#4aa8de', label: '15 cm' },
-  { m: 0.5, color: '#1f78c4', label: '50 cm' },
-  { m: 1.0, color: '#14559e', label: '1 m' },
-  { m: 2.0, color: '#0b3470', label: '2 m+' },
+  { m: 0.03, color: '#7ae8f7', label: '3 cm' },
+  { m: 0.15, color: '#2ec5f0', label: '15 cm' },
+  { m: 0.5, color: '#4f6df0', label: '50 cm' },
+  { m: 1.0, color: '#9a3df0', label: '1 m' },
+  { m: 2.0, color: '#e03fd8', label: '2 m+' },
 ];
 // 0..300 cm lookup: rgba
 const DEPTH_LUT = (() => {

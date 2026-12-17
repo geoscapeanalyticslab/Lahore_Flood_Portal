@@ -4,6 +4,7 @@ import { fetchJson } from '../lib/data';
 import type { LayerConfig, TerrainMeta } from '../lib/types';
 import { groundPx, latToPx, lonToPx, loadElevation, planDomain, pointInRing, pxToLat, pxToLon, rasterizeRing, ringAreaKm2, type Domain, type Ring } from './grid';
 import type { SimStats } from './localInertial';
+import { HAZARD } from '../storm/frames';
 import type { WorkerMessage, WorkerRequest } from './floodWorker';
 
 export type Losses = 'none' | 'cn85' | 'cn90';
@@ -29,16 +30,17 @@ export interface Pond {
    blended towards light blue and ponded water stays deep blue, so the streams and
    the pools read apart at a glance. */
 const RAMP: [number, number, number, number, number][] = [
-  [1, 186, 230, 253, 0.42],
-  [3, 125, 211, 252, 0.58],
-  [10, 56, 189, 248, 0.7],
-  [30, 14, 165, 233, 0.8],
-  [60, 3, 105, 161, 0.88],
-  [120, 12, 74, 110, 0.93],
-  [300, 8, 47, 73, 0.96],
-];
+  [1, 165, 243, 252, 0.45],
+  [3, 122, 232, 247, 0.6],
+  [10, 46, 197, 240, 0.72],
+  [30, 79, 109, 240, 0.82],
+  [60, 120, 70, 240, 0.88],
+  [120, 154, 61, 240, 0.92],
+  [300, 224, 63, 216, 0.95],
+]
 export const RAIN_TEST_RAMP = RAMP;
-const LIGHT = [224, 242, 254];
+const LIGHT = [207, 250, 254];
+const HAZ_RGB = HAZARD.map((h) => [1, 3, 5].map((i) => parseInt(h.color.slice(i, i + 2), 16)));
 
 function lut(): Uint8ClampedArray {
   const max = 1000;
@@ -79,6 +81,10 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
   // ---- bank-breach mode (riverine view): water enters through a breach in the Ravi bank ----
   const [mode, setMode] = useState<'rain' | 'breach'>('rain');
   const [breach, setBreachPt] = useState<[number, number] | null>(null);
+  // the breach drawn as a rectangle along the bank: two opposite corners
+  const [breachRect, setBreachRect] = useState<[[number, number], [number, number]] | null>(null);
+  const [rectStart, setRectStart] = useState<[number, number] | null>(null);
+  const [danger, setDanger] = useState(false); // show the dangerous zones (ARR hazard) instead of the water
   const [picking, setPicking] = useState(false);
   const [riverCusecs, setRiverCusecs] = useState(200000);
   const [sharePct, setSharePct] = useState(10);
@@ -179,8 +185,19 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     setRing(r);
   }, []);
   /** choose the breach point: the test area becomes a ~5 km square around it */
-  const setBreach = useCallback((lng: number, lat: number) => {
+  /** a click while picking: first click = one corner of the breach rectangle, second = the opposite corner */
+  const pickCorner = useCallback((lng: number, lat: number) => {
+    if (!rectStart) { setRectStart([lng, lat]); return; }
+    const a = rectStart;
+    setRectStart(null);
+    setBreachRect([a, [lng, lat]]);
+    setBreachInner((a[0] + lng) / 2, (a[1] + lat) / 2);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rectStart]);
+  const setBreach = useCallback((lng: number, lat: number) => { setBreachRect(null); setBreachInner(lng, lat); }, []);
+  function setBreachInner(lng: number, lat: number) {
     worker.current?.terminate();
+    setDanger(false);
     snaps.current = [];
     setNSnaps(0);
     setStatus('idle');
@@ -193,7 +210,7 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     setBreachPt([lng, lat]);
     const dLat = 2.4 / 111.32, dLon = 2.4 / (111.32 * Math.cos((lat * Math.PI) / 180));
     setRing([[lng - dLon, lat - dLat], [lng + dLon, lat - dLat], [lng + dLon, lat + dLat], [lng - dLon, lat + dLat]]);
-  }, []);
+  }
   const startPicking = useCallback(() => {
     worker.current?.terminate();
     snaps.current = [];
@@ -202,6 +219,9 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     setPonds([]);
     setRing([]);
     setBreachPt(null);
+    setBreachRect(null);
+    setRectStart(null);
+    setDanger(false);
     setDomain(null);
     setMode('breach');
     setHours((h) => (h < 3 ? 12 : h));
@@ -211,6 +231,9 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
   const clear = useCallback(() => {
     setPicking(false);
     setBreachPt(null);
+    setBreachRect(null);
+    setRectStart(null);
+    setDanger(false);
     setMode('rain');
     worker.current?.terminate();
     snaps.current = [];
@@ -222,6 +245,26 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     setPlaying(false);
     setDomain(null);
   }, []);
+
+  /* ---- dangerous zones: the worst ARR hazard class each cell reached (depth x speed) ---- */
+  const hazard = useMemo(() => {
+    if (status !== 'done' || !domain || snaps.current.length === 0) return null;
+    const n = domain.nx * domain.ny;
+    const cls = new Uint8Array(n);
+    for (const sn of snaps.current)
+      for (let k = 0; k < n; k++) {
+        const dcm = sn.depth[k];
+        if (dcm < 3) continue;
+        const d = dcm / 100, v = sn.speed[k] / 100, dv = d * v;
+        const h = dv <= 0.3 && v <= 2 && d <= 0.3 ? 1 : dv <= 0.6 && v <= 2 && d <= 0.5 ? 2 : dv <= 0.6 && v <= 2 && d <= 1.2 ? 3 : dv <= 1 && v <= 2 && d <= 2 ? 4 : dv <= 4 && v <= 4 && d <= 4 ? 5 : 6;
+        if (h > cls[k]) cls[k] = h;
+      }
+    const area = [0, 0, 0, 0, 0, 0, 0];
+    for (let k = 0; k < n; k++) area[cls[k]] += (domain.dx * domain.dx) / 1e6;
+    return { cls, areaKm2: area };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, domain, nSnaps]);
+  useEffect(() => { if (hazard && mode === 'breach') setDanger(true); }, [hazard, mode]);
 
   /* ---- drawing the water for a moment ---- */
   const draw = useCallback(
@@ -242,6 +285,16 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
       if (!c2) return;
       const img = c2.createImageData(domain.nx, domain.ny);
       const px = img.data;
+      if (danger && hazard) {
+        for (let k = 0; k < n; k++) {
+          const h = hazard.cls[k];
+          if (!h) continue;
+          const o = k * 4, c = HAZ_RGB[h - 1];
+          px[o] = c[0]; px[o + 1] = c[1]; px[o + 2] = c[2]; px[o + 3] = 215;
+        }
+        c2.putImageData(img, 0, 0);
+        return;
+      }
       for (let k = 0; k < n; k++) {
         const d = A.depth[k] + (B.depth[k] - A.depth[k]) * f;
         out[k] = d;
@@ -257,7 +310,7 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
       }
       c2.putImageData(img, 0, 0);
     },
-    [canvas, domain, colours],
+    [canvas, domain, colours, danger, hazard],
   );
 
   const totalMin = (hours + afterHours) * 60;
@@ -340,6 +393,15 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
             }
         const dist = (k: number) => ((k % d.nx) + 0.5 - bx) ** 2 + (Math.floor(k / d.nx) + 0.5 - by) ** 2;
         best = best.sort((a, b) => dist(a) - dist(b)).slice(0, 120);
+        if (breachRect) {
+          // the drawn rectangle: every dry cell inside it on this bank is part of the breach
+          const xs = breachRect.map(([lo]) => lonToPx(lo, d.z) - d.px0), ys = breachRect.map(([, la]) => latToPx(la, d.z) - d.py0);
+          const inRect: number[] = [];
+          for (let j = Math.max(0, Math.floor(Math.min(...ys))); j <= Math.min(d.ny - 1, Math.ceil(Math.max(...ys))); j++)
+            for (let i = Math.max(0, Math.floor(Math.min(...xs))); i <= Math.min(d.nx - 1, Math.ceil(Math.max(...xs))); i++)
+              if (Number.isFinite(z[j * d.nx + i])) inRect.push(j * d.nx + i);
+          if (inRect.length) best = inRect.length > 1500 ? inRect.sort((a, b) => dist(a) - dist(b)).slice(0, 1500) : inRect;
+        }
         if (!best.length) throw new Error('No dry land found next to this point. Click on the river bank.');
         const T = hours * 3600;
         inflow = { cells: Int32Array.from(best), tSec: [0, Math.min(900, T / 2), Math.max(T - 900, T / 2), T], q: [0, breachQ, breachQ, 0] };
@@ -404,7 +466,21 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
       setError((e as Error).message);
       setStatus('error');
     }
-  }, [check, terrain, ring, rainMm, hours, afterHours, losses, mode, breach, river, breachQ]);
+  }, [check, terrain, ring, rainMm, hours, afterHours, losses, mode, breach, breachRect, river, breachQ]);
+
+  /** stop the run now: the water so far stays, and can be played back */
+  const stop = useCallback(() => {
+    worker.current?.terminate();
+    worker.current = null;
+    if (snaps.current.length > 1) {
+      setSeries(snaps.current.map((x) => ({ minute: x.t / 60, stored: x.stats.storedVolume, out: x.stats.outflowVolume })));
+      setStatus('done');
+    } else {
+      setStatus('idle');
+      setDomain(null);
+    }
+  }, []);
+
 
   // redraw whenever a new snapshot arrives during the run, or the domain changes
   useEffect(() => {
@@ -517,6 +593,13 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     raining,
     loopSeconds,
     setLoopSeconds,
+    stop,
+    danger,
+    setDanger,
+    hazard,
+    breachRect,
+    rectStart,
+    pickCorner,
     mode,
     breach,
     picking,

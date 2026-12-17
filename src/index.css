@@ -209,3 +209,30 @@ body {
 .fis-dark .fis-legend .text-slate-500 { color: var(--fis-muted) !important; }
 .fis-dark .fis-legend :is(.border-slate-200) { border-color: var(--fis-line) !important; }
 .fis-dark .fis-legend .text-teal-700 { color: var(--fis-accent) !important; }
+
+/* opening screen */
+.fis-landing { position: fixed; inset: 0; z-index: 100; display: grid; grid-template-columns: minmax(0, 1fr); background: #0a1626; animation: fisFade .3s ease-out; overflow-y: auto; }
+@media (min-width: 1024px) { .fis-landing { grid-template-columns: minmax(520px, 46%) 1fr; } }
+.fis-landing-left { display: flex; flex-direction: column; padding: 32px 48px; background: linear-gradient(160deg, #0b1a2e 0%, #0d2238 60%, #0b1a2e 100%); }
+.fis-landing-right { display: none; align-items: center; justify-content: center; padding: 24px;
+  background: radial-gradient(90% 90% at 50% 55%, #16314d 0%, #0a1626 75%); }
+@media (min-width: 1024px) { .fis-landing-right { display: flex; } }
+.fis-landing-card { border-radius: 12px; background: #f8fafc; padding: 14px; border: 2px solid transparent; transition: transform .15s, border-color .15s; }
+.fis-landing-card:hover { transform: translateY(-2px); border-color: #2dd4bf; }
+
+/* the bank breaking */
+.fis-breach { position: relative; width: 0; height: 0; pointer-events: none; }
+.fis-breach .b-core { position: absolute; left: -8px; top: -8px; width: 16px; height: 16px; border-radius: 50%; background: #e03fd8; border: 2px solid #fff; box-shadow: 0 0 12px #e03fd8; }
+.fis-breach .b-core.idle { background: #f59e0b; box-shadow: none; }
+.fis-breach .b-ring { position: absolute; left: -22px; top: -22px; width: 44px; height: 44px; border-radius: 50%; border: 3px solid #2ec5f0; animation: fisPulse 1.2s infinite; }
+.fis-breach .b-ring.b2 { animation-delay: .6s; border-color: #e03fd8; }
+.fis-breach .b-label { position: absolute; left: 14px; top: -30px; white-space: nowrap; border-radius: 6px; background: #701a75; color: #fff; padding: 2px 7px; font: 700 11px/1.4 Inter, sans-serif; letter-spacing: .04em; }
+.fis-breach.is-open .b-label { animation: fisBlink 1s infinite; }
+
+/* compact header tabs on laptop screens */
+@media (max-width: 1500px) {
+  .fis-tabs button { padding: 6px 8px; font-size: 12px; }
+  .fis-header { gap: 10px; }
+}
+.fis-tabs { scrollbar-width: none; }
+.fis-tabs::-webkit-scrollbar { display: none; }

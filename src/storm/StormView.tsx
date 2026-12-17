@@ -23,6 +23,7 @@ import { hotspotDepth, planScenario, useFisData, useScenarioClock, ZONE_COLORS }
 import FisLayers, { type LayerKey, type Selection } from '../fis/FisLayers';
 import Legend from '../fis/Legend';
 import CameraPanel from '../fis/CameraPanel';
+import Landing from '../fis/Landing';
 import { Alerts, CamerasPanel, Card, DepartmentsPanel, DetailCard, ForecastPanel, Kpis, OverviewPanel, ResponsePanel, TABS, type FisTab } from '../fis/Panels';
 
 /** which FIS layers each tab shows when it opens */
@@ -464,15 +465,37 @@ export default function StormView() {
   const shapes = useMemo<FeatureCollection | null>(() => {
     const f: FeatureCollection['features'] = [];
     const r = test.ring;
-    if (r.length >= 3 && !test.drawing) f.push({ type: 'Feature', properties: { kind: 'area' }, geometry: { type: 'Polygon', coordinates: [[...r, r[0]]] } });
+    if (r.length >= 3 && !test.drawing && test.mode === 'rain') f.push({ type: 'Feature', properties: { kind: 'area' }, geometry: { type: 'Polygon', coordinates: [[...r, r[0]]] } });
+    if (test.mode === 'breach' && test.breachRect) {
+      const [[a0, a1], [b0, b1]] = test.breachRect;
+      f.push({ type: 'Feature', properties: { kind: 'path' }, geometry: { type: 'LineString', coordinates: [[a0, a1], [b0, a1], [b0, b1], [a0, b1], [a0, a1]] } });
+    }
+    if (test.rectStart) f.push({ type: 'Feature', properties: { kind: 'vertex' }, geometry: { type: 'Point', coordinates: test.rectStart } });
     if (test.drawing && r.length >= 2) f.push({ type: 'Feature', properties: { kind: 'path' }, geometry: { type: 'LineString', coordinates: r } });
     if (test.drawing) r.forEach((pt) => f.push({ type: 'Feature', properties: { kind: 'vertex' }, geometry: { type: 'Point', coordinates: pt } }));
-    if (test.mode === 'breach' && test.breach) f.push({ type: 'Feature', properties: { kind: 'vertex' }, geometry: { type: 'Point', coordinates: test.breach } });
+    if (test.mode === 'breach' && test.breach && !test.breachRect) f.push({ type: 'Feature', properties: { kind: 'vertex' }, geometry: { type: 'Point', coordinates: test.breach } });
     if (test.status === 'done') test.ponds.forEach((pd) => f.push({ type: 'Feature', properties: { kind: 'pond', rank: pd.rank }, geometry: { type: 'Point', coordinates: [pd.lng, pd.lat] } }));
     return f.length ? { type: 'FeatureCollection', features: f } : null;
-  }, [test.ring, test.drawing, test.status, test.ponds, test.mode, test.breach]);
+  }, [test.ring, test.drawing, test.status, test.ponds, test.mode, test.breach, test.breachRect, test.rectStart]);
   const [testVersion, setTestVersion] = useState(0);
-  useEffect(() => { if (testLive) setTestVersion((v) => v + 1); }, [testLive, test.minute, test.status]);
+  useEffect(() => { if (testLive) setTestVersion((v) => v + 1); }, [testLive, test.minute, test.status, test.danger]);
+
+  /* ---- the bank breaking: an animated breach on the map while the water pours out ---- */
+  useEffect(() => {
+    const m = mapObj;
+    if (!m || test.mode !== 'breach' || !test.breach) return;
+    const el = document.createElement('div');
+    el.className = 'fis-breach';
+    const mk = new Marker({ element: el, anchor: 'center' }).setLngLat(test.breach).addTo(m);
+    return () => { mk.remove(); };
+  }, [mapObj, test.mode, test.breach]);
+  useEffect(() => {
+    const el = document.querySelector('.fis-breach');
+    if (!el) return;
+    const open = (test.status === 'running' || test.status === 'done') && test.minute < test.hours * 60;
+    el.classList.toggle('is-open', open);
+    el.innerHTML = open ? '<span class="b-ring"></span><span class="b-ring b2"></span><span class="b-core"></span><span class="b-label">BANK BROKEN</span>' : '<span class="b-core idle"></span><span class="b-label">Breach</span>';
+  }, [test.status, test.minute, test.hours, test.breach]);
 
   /* ---- where the water collects: maximum depth of the whole storm, deepest pools labelled ---- */
   const [zoneCanvas, setZoneCanvas] = useState<HTMLCanvasElement | null>(null);
@@ -529,6 +552,7 @@ export default function StormView() {
   const plan = useMemo(() => (fis ? planScenario(fis) : null), [fis]);
   const scnClock = useScenarioClock();
   const [fisTab, setFisTab] = useState<FisTab>('overview');
+  const [landing, setLanding] = useState(true);
   const [selected, setSelected] = useState<Selection>(null);
   const [fcHours, setFcHours] = useState(2);
   const [fisShow, setFisShow] = useState<Record<LayerKey, boolean>>(() => tabLayers('overview'));
@@ -544,9 +568,11 @@ export default function StormView() {
   const layerShow = useMemo(() => {
     const o = { ...fisShow };
     (Object.keys(CHIP_OF) as LayerKey[]).forEach((k) => { o[k] = chips[CHIP_OF[k]!]; });
+    // a finished bank-breach test can show its dangerous zones in place of the water
+    if (testLive && test.danger) { o.hazard = true; o.depth = false; }
     return o;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fisShow, chips]);
+  }, [fisShow, chips, testLive, test.danger]);
   const toggleLayer = (k: LayerKey) => {
     const c = CHIP_OF[k];
     if (c) toggle(c);
@@ -623,13 +649,14 @@ export default function StormView() {
 
   return (
     <div className="fis-app fis-dark min-h-screen">
+      {landing && <Landing onOpen={(k, run) => { setLanding(false); if (run) runScenario(); else goTab(k); }} />}
       {/* ---------- header: title, Demo Data, tabs ---------- */}
       <header className="fis-header">
         <div className="flex items-center gap-2.5">
           <span className="fis-logo" aria-hidden>≋</span>
           <div className="leading-tight">
             <p className="text-[14px] font-semibold text-white">Flood Intelligence System</p>
-            <p className="text-[10px] text-slate-400">Lahore District · for government departments</p>
+            <p className="hidden text-[10px] text-slate-400 2xl:block">Lahore District · for government departments</p>
           </div>
           <span className="fis-demo" title="All department figures are invented for demonstration">Demo Data</span>
         </div>
@@ -744,7 +771,12 @@ export default function StormView() {
               drawing={test.drawing || test.picking}
               shapes={shapes}
               onMapClick={(lng, lat) => {
-                if (test.picking) { test.setBreach(lng, lat); setCamera({ center: [lng, lat], zoom: 14, pitch: 55, bearing: 0 }); return true; }
+                if (test.picking) {
+                  if (!test.rectStart) { test.pickCorner(lng, lat); return true; }
+                  test.pickCorner(lng, lat);
+                  setCamera({ center: [(test.rectStart[0] + lng) / 2, (test.rectStart[1] + lat) / 2], zoom: 14.3, pitch: 55, bearing: 0 });
+                  return true;
+                }
                 if (test.drawing) { test.addPoint(lng, lat); return true; }
                 return pickFisFeature(lng, lat);
               }}

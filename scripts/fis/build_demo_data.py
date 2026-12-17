@@ -214,3 +214,48 @@ dump("demo.json", {"note": "DEMO DATA — invented for demonstration, internally
                    "scenario": {"pmd": "PMD-01", "rain_mm": 60, "hours": 2, "hotspot": "HS-01", "radius_km": 1.6}})
 print("ucs", len(ucs), "zones", len(zones), {c: sum(1 for z in zones if z['properties']['cls'] == c) for c, *_ in CL},
       "files", [(f, os.path.getsize(os.path.join(OUT, f)) // 1024) for f in os.listdir(OUT)])
+
+# ---------------- cameras on the roadside ----------------
+# Move every camera to the edge of the nearest drivable road (OpenStreetMap network of
+# the traffic layer), 7 m off the centreline, so the pole stands beside the road.
+def snap_cameras(path=os.path.join(OUT, "demo.json")):
+    TR = os.path.join(ROOT, "public/data/traffic/14")
+    d = json.load(open(path))
+    def tile(lo, la):
+        n = 2 ** 14
+        x = int((lo + 180) / 360 * n)
+        y = int((1 - math.log(math.tan(math.radians(la)) + 1 / math.cos(math.radians(la))) / math.pi) / 2 * n)
+        return x, y
+    KX = 111320 * math.cos(math.radians(31.5)); KY = 111320
+    for c in d["cameras"]:
+        x0, y0 = tile(c["lon"], c["lat"])
+        best = None
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                f = os.path.join(TR, f"{x0 + dx}_{y0 + dy}.json")
+                if not os.path.exists(f): continue
+                for e in json.load(open(f))["e"]:
+                    ax, ay, bx, by, cls = e[0] / 1e6, e[1] / 1e6, e[2] / 1e6, e[3] / 1e6, e[4]
+                    pts = [(ax, ay)]
+                    inner = e[9]
+                    px, py = e[0], e[1]
+                    for k in range(0, len(inner), 2):
+                        px += inner[k]; py += inner[k + 1]; pts.append((px / 1e6, py / 1e6))
+                    pts.append((bx, by))
+                    for (p0, q0), (p1, q1) in zip(pts, pts[1:]):
+                        ux, uy = (p1 - p0) * KX, (q1 - q0) * KY
+                        L2 = ux * ux + uy * uy or 1
+                        t = max(0, min(1, (((c["lon"] - p0) * KX) * ux + ((c["lat"] - q0) * KY) * uy) / L2))
+                        sx, sy = p0 + t * (p1 - p0), q0 + t * (q1 - q0)
+                        dd = math.hypot((c["lon"] - sx) * KX, (c["lat"] - sy) * KY) + cls * 6  # prefer bigger roads
+                        if best is None or dd < best[0]:
+                            L = math.sqrt(L2)
+                            best = (dd, sx, sy, -uy / L, ux / L)
+        if best and best[0] < 400:
+            _, sx, sy, nx_, ny_ = best
+            c["lon"], c["lat"] = round(sx + nx_ * 7 / KX, 6), round(sy + ny_ * 7 / KY, 6)
+            c["roadside"] = True
+    json.dump(d, open(path, "w"), separators=(",", ":"))
+    print("cameras snapped", sum(1 for c in d["cameras"] if c.get("roadside")), "of", len(d["cameras"]))
+
+snap_cameras()
