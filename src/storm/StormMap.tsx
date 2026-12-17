@@ -465,23 +465,20 @@ export default function StormMap(p: StormMapProps) {
           ['motorway_link', 'trunk_link', 'primary_link'], 7.5, ['secondary_link', 'tertiary_link'], 6.5, ['service', 'living_street'], 4.2, 6];
         const widthM = ['case', ['has', 'ln'], ['+', ['*', ['get', 'ln'], 3.4], 1], ROAD_M];
         const MPP20 = 133470 / 2 ** 20; // metres per pixel at zoom 20, Lahore
-        const px = (m: unknown, extra = 0) => ['interpolate', ['exponential', 2], ['zoom'], 14, ['+', ['/', m, MPP20 * 64], extra / 64], 20, ['+', ['/', m, MPP20], extra]];
         const real = (extra: number, z: number) => ['/', ['+', widthM, extra], MPP20 * 2 ** (20 - z)];
         const w = () => ['interpolate', ['exponential', 2], ['zoom'], 9, ['match', ['get', 'hw'], ['motorway', 'trunk'], 1.8, ['primary', 'secondary'], 1.1, 0.55], 14, ['match', ['get', 'hw'], ['motorway', 'trunk'], 7, ['primary', 'secondary'], 5, 2.5], 15.5, real(0, 15.5), 20, real(0, 20)];
         // decks replace the flat road on flyovers when zoomed in (if the bridge tiles are there)
         const notBridge = ['!', ['==', ['get', 'br'], 1]];
         const asphalt = ['case', ['==', ['get', 'tn'], 1], '#5d6066', '#8b8e93'];
         m.addLayer({ id: 'roads-case', type: 'line', source: 'roads', 'source-layer': 'roads', layout: { 'line-cap': 'round', 'line-join': 'round' },
-          paint: { 'line-color': ['interpolate', ['linear'], ['zoom'], 14, '#b9ab90', 15.5, '#d8d0bf'] as never, 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 9, ['match', ['get', 'hw'], ['motorway', 'trunk'], 3.2, ['primary', 'secondary'], 2, 1], 14, ['match', ['get', 'hw'], ['motorway', 'trunk'], 9, ['primary', 'secondary'], 7, 4], 15.5, real(3, 15.5), 20, real(3, 20)] as never } });
+          paint: { 'line-color': ['interpolate', ['linear'], ['zoom'], 12, '#b9ab90', 14, '#d6cfc0'] as never, 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 9, ['match', ['get', 'hw'], ['motorway', 'trunk'], 3.2, ['primary', 'secondary'], 2, 1], 14, ['match', ['get', 'hw'], ['motorway', 'trunk'], 9, ['primary', 'secondary'], 7, 4], 15.5, real(3, 15.5), 20, real(3, 20)] as never } });
         m.addLayer({ id: 'roads-line', type: 'line', source: 'roads', 'source-layer': 'roads', layout: { 'line-cap': 'round', 'line-join': 'round' },
-          paint: { 'line-color': ['interpolate', ['linear'], ['zoom'], 14, '#fdfbf6', 15.5, asphalt] as never, 'line-width': w() as never } });
-        // lane markings (zoom 16+): dashed centre line, solid edge lines on bigger roads
-        const big = ['match', ['get', 'hw'], ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'motorway_link', 'trunk_link', 'primary_link'], true, false];
-        m.addLayer({ id: 'roads-centre', type: 'line', source: 'roads', 'source-layer': 'roads', minzoom: 16, filter: ['all', big, ['!', ['==', ['get', 'ow'], 1]]] as never,
-          paint: { 'line-color': '#f4f1e8', 'line-width': px(0.18, 0.6) as never, 'line-dasharray': [4, 5], 'line-opacity': 0.9 } });
-        for (const [id, sgn] of [['roads-edge-l', 1], ['roads-edge-r', -1]] as const)
-          m.addLayer({ id, type: 'line', source: 'roads', 'source-layer': 'roads', minzoom: 16.5, filter: big as never,
-            paint: { 'line-color': '#f4f1e8', 'line-width': px(0.14, 0.5) as never, 'line-offset': px(['*', sgn, ['-', ['/', widthM, 2], 0.7]]) as never, 'line-opacity': 0.75 } });
+          paint: { 'line-color': ['interpolate', ['linear'], ['zoom'], 11.5, '#fdfbf6', 13.5, asphalt] as never, 'line-width': w() as never } });
+        // one simple white dashed centre line on every road wider than a lane each way (zoom 15+)
+        m.addLayer({ id: 'roads-centre', type: 'line', source: 'roads', 'source-layer': 'roads', minzoom: 15,
+          filter: ['all', ['>=', widthM, 6], ['!', ['match', ['get', 'hw'], ['service', 'living_street'], true, false]]] as never,
+          layout: { 'line-cap': 'butt' },
+          paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 15, 1, 17, 1.8, 19, 3.2, 21, 6] as never, 'line-dasharray': [4, 3], 'line-opacity': 0.95 } });
         void notBridge;
         // invisible: only there so road geometry can be read for the people & vehicles layer
         m.addLayer({ id: 'roads-q', type: 'line', source: 'roads', 'source-layer': 'roads', minzoom: 14, paint: { 'line-opacity': 0 } });
