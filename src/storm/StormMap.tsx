@@ -446,14 +446,15 @@ export default function StormMap(p: StormMapProps) {
         m.addSource('trees', { type: 'vector', url: `pmtiles://${root}data/storm_layers/3d/trees.pmtiles`, attribution: 'Trees: ESA WorldCover 2021, OpenStreetMap' });
         const green = ['match', ['get', 'g'], 0, GREENS[0], 1, GREENS[1], 2, GREENS[2], GREENS[3]];
         const fade = ['interpolate', ['linear'], ['zoom'], 14, 0, 14.6, 1];
-        // crown (wide lower part and narrower top) and a thin trunk
+        // crown: lumps of green
         m.addLayer({
           id: 'trees', type: 'fill-extrusion', source: 'trees', 'source-layer': 'trees', minzoom: 14, filter: ['==', ['get', 'p'], 'c'],
           paint: { 'fill-extrusion-color': green, 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 't'], 'fill-extrusion-opacity': fade, 'fill-extrusion-vertical-gradient': true },
         } as never, 'district-line');
+        // wood: the trunk and the branches under the crown
         m.addLayer({
-          id: 'tree-trunks', type: 'fill-extrusion', source: 'trees', 'source-layer': 'trees', minzoom: 15.5, filter: ['==', ['get', 'p'], 't'],
-          paint: { 'fill-extrusion-color': '#7a5b3d', 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 't'], 'fill-extrusion-opacity': 1 },
+          id: 'tree-trunks', type: 'fill-extrusion', source: 'trees', 'source-layer': 'trees', minzoom: 15, filter: ['match', ['get', 'p'], ['t', 'w'], true, false],
+          paint: { 'fill-extrusion-color': ['match', ['get', 'p'], 'w', '#5b3a1e', '#6e4a2a'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 't'], 'fill-extrusion-opacity': 1, 'fill-extrusion-vertical-gradient': true },
         } as never, 'district-line');
       }
       if (!m.getSource('roads') && (await exists('data/storm_layers/3d/roads.pmtiles')) && !cancelled) {

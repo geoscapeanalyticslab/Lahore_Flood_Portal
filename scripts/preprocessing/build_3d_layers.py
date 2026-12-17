@@ -125,8 +125,8 @@ fx.close()
 print("buildings", stats)
 
 # ---------------------------------------------------------------- trees
-# Each tree is drawn as three stacked parts so it reads as a tree, not a block:
-# a thin trunk, a wide lower crown and a narrower rounded top. Positions are real
+# Each tree is drawn in low-poly parts so it reads as a tree, not a block:
+# a wooden trunk and two branches, and a crown of lumps. Positions are real
 # (OpenStreetMap trees, ESA WorldCover tree-cover pixels); size and shape are a
 # display convention, not measurements.
 def ngon(lon, lat, r_m, n=10, rot=0.0):
@@ -137,13 +137,35 @@ def ngon(lon, lat, r_m, n=10, rot=0.0):
     ring.append(ring[0])
     return {"type": "Polygon", "coordinates": [ring]}
 
+def box(lon, lat, length_m, width_m, ang):
+    """thin rectangle from (lon, lat) outwards along angle ang (a branch seen from above)"""
+    kx = 1 / (111320.0 * math.cos(math.radians(lat))); ky = 1 / 111320.0
+    ux, uy = math.cos(ang), math.sin(ang)
+    px, py = -uy * width_m / 2, ux * width_m / 2
+    pts = [(px, py), (ux * length_m + px, uy * length_m + py), (ux * length_m - px, uy * length_m - py), (-px, -py)]
+    ring = [[round(lon + x * kx, 7), round(lat + y * ky, 7)] for x, y in pts]
+    ring.append(ring[0])
+    return {"type": "Polygon", "coordinates": [ring]}
+
 def tree_parts(lo, la, r, h, g):
+    """A low-poly tree: a wooden trunk you can see, two branches spreading under the
+    crown, and a crown made of lumps (two side lumps and a rounded top)."""
     rot = (lo * 1e5 % 1.0) * math.pi
-    return [
-        {"p": "t", "b": 0, "t": round(h * 0.42, 1), "g": g, "geom": ngon(lo, la, max(0.35, r * 0.12), 6, rot)},
-        {"p": "c", "b": round(h * 0.32, 1), "t": round(h * 0.74, 1), "g": g, "geom": ngon(lo, la, r, 10, rot)},
-        {"p": "c", "b": round(h * 0.74, 1), "t": round(h, 1), "g": g, "geom": ngon(lo, la, r * 0.62, 8, rot + 0.3)},
+    kx = 1 / (111320.0 * math.cos(math.radians(la))); ky = 1 / 111320.0
+    g2 = (g + 1) % 4
+    off = r * 0.38
+    a1, a2 = rot, rot + math.pi * 0.9
+    parts = [
+        # wood: trunk up into the crown, two branches
+        {"p": "t", "b": 0, "t": round(h * 0.62, 1), "g": g, "geom": ngon(lo, la, max(0.45, r * 0.13), 6, rot)},
+        {"p": "w", "b": round(h * 0.40, 1), "t": round(h * 0.45, 1), "g": g, "geom": box(lo, la, r * 0.75, 0.35, a1 + 0.4)},
+        {"p": "w", "b": round(h * 0.44, 1), "t": round(h * 0.49, 1), "g": g, "geom": box(lo, la, r * 0.7, 0.35, a2 - 0.3)},
+        # crown: two lumps side by side, a big middle and a rounded top
+        {"p": "c", "b": round(h * 0.47, 1), "t": round(h * 0.76, 1), "g": g2, "geom": ngon(lo + math.cos(a1) * off * kx, la + math.sin(a1) * off * ky, r * 0.62, 8, rot)},
+        {"p": "c", "b": round(h * 0.50, 1), "t": round(h * 0.80, 1), "g": g, "geom": ngon(lo + math.cos(a2) * off * kx, la + math.sin(a2) * off * ky, r * 0.6, 8, rot + 0.5)},
+        {"p": "c", "b": round(h * 0.70, 1), "t": round(h, 1), "g": g, "geom": ngon(lo, la, r * 0.58, 8, rot + 0.3)},
     ]
+    return parts
 
 rng = np.random.default_rng(7)
 ntree = 0
