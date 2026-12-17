@@ -15,7 +15,8 @@ function DemoFeed({ cam, depth, raining }: { cam: Camera; depth: number; raining
   useEffect(() => {
     const cv = ref.current;
     if (!cv) return;
-    const g = cv.getContext('2d')!;
+    const g = cv.getContext('2d');
+    if (!g) return;
     const W = (cv.width = 640), H = (cv.height = 360);
     let raf = 0;
     let seed = cam.id.split('').reduce((a, c) => a + c.charCodeAt(0), 0);

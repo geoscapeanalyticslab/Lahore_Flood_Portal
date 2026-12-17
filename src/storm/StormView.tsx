@@ -170,8 +170,10 @@ export default function StormView() {
     const c = document.createElement('canvas');
     c.width = stats.grid.nx;
     c.height = stats.grid.ny;
+    const g = c.getContext('2d');
+    if (!g) return; // no 2D canvas (e.g. a test environment)
     canvasRef.current = c;
-    imgRef.current = c.getContext('2d')!.createImageData(c.width, c.height);
+    imgRef.current = g.createImageData(c.width, c.height);
     setCanvas(c);
   }, [stats]);
 
@@ -184,7 +186,8 @@ export default function StormView() {
       const c = document.createElement('canvas');
       c.width = stats.grid.nx;
       c.height = stats.grid.ny;
-      const ctx = c.getContext('2d')!;
+      const ctx = c.getContext('2d');
+      if (!ctx) return;
       const img = ctx.createImageData(c.width, c.height);
       paintDifference(img, a, b);
       ctx.putImageData(img, 0, 0);
@@ -198,7 +201,7 @@ export default function StormView() {
     const c = canvasRef.current, img = imgRef.current, pr = pair.current;
     if (!c || !img || !pr) return;
     paint(img, pr.a, pr.b, pr.w, mode, chips.flow && mode === 'depth', phase);
-    c.getContext('2d')!.putImageData(img, 0, 0);
+    c.getContext('2d')?.putImageData(img, 0, 0);
     setCanvasVersion((v) => v + 1);
   }, [mode, chips.flow]);
 
@@ -482,7 +485,8 @@ export default function StormView() {
       const { nx, ny, z } = stats.grid;
       const c = document.createElement('canvas');
       c.width = nx; c.height = ny;
-      const ctx = c.getContext('2d')!;
+      const ctx = c.getContext('2d');
+      if (!ctx) return;
       const img = ctx.createImageData(nx, ny);
       const d = img.data;
       for (let k = 0; k < mx.length; k++) {
