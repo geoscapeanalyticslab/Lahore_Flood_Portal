@@ -273,3 +273,7 @@ body {
   .fis-grid { height: calc(100vh - 84px); }
 }
 .fis-landing-left .text-\[44px\] { font-size: 52px !important; }
+/* details table: easier to read */
+#details table tbody tr:nth-child(even) { background: rgba(148, 163, 184, .06); }
+#details table tbody tr:hover { background: rgba(45, 212, 191, .12); }
+#details table th { color: #cbd5e1 !important; font-weight: 600 !important; }

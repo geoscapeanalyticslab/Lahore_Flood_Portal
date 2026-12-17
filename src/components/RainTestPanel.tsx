@@ -24,12 +24,25 @@ export default function RainTestPanel({ test, map }: { test: RainTest; map: MlMa
 
       {/* 1. choose the area */}
       <div className="space-y-2">
+        <button type="button" disabled={busy} onClick={() => {
+            test.useOutline([[74.2585, 31.5100], [74.3173, 31.5100], [74.3173, 31.4757], [74.2585, 31.4757]]);
+            test.setRainMm(50); test.setHours(2); test.setAfterHours(1); test.setLeadMin(120);
+            map?.fitBounds([[74.25, 31.47], [74.325, 31.516]], { padding: 40, pitch: 50, duration: 1200 });
+          }}
+          className="w-full rounded-md border border-amber-400 bg-amber-50 p-2 text-left text-xs text-amber-900 hover:bg-amber-100">
+          <b>⚠ PMD warning example:</b> 50 mm of rain in 2 h over Punjab University and around it, starting in 2 hours. Click to set it up, then press “Make it rain” to see the runoff before the rain comes.
+        </button>
         <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">1. Draw the area</p>
         <div className="flex flex-wrap gap-1.5">
           {!test.drawing ? (
-            <button type="button" className="btn !py-1 !text-xs" onClick={test.startDrawing} disabled={busy}>
-              ✎ {test.ring.length ? 'Draw a new area' : 'Draw an area'}
-            </button>
+            <>
+              <button type="button" className="btn !py-1 !text-xs" onClick={test.startRect} disabled={busy}>
+                ▭ Draw a rectangle
+              </button>
+              <button type="button" className="btn !py-1 !text-xs" onClick={test.startDrawing} disabled={busy}>
+                ✎ {test.ring.length ? 'Draw a new area' : 'Draw an area'}
+              </button>
+            </>
           ) : (
             <button type="button" className="btn btn-primary !py-1 !text-xs" onClick={() => test.finishDrawing()} disabled={test.ring.length < 3}>
               ✓ Finish area ({test.ring.length} points)
@@ -41,7 +54,10 @@ export default function RainTestPanel({ test, map }: { test: RainTest; map: MlMa
             </button>
           )}
         </div>
-        {test.drawing && (
+        {test.drawing && test.rectDraw && (
+          <p className="rounded bg-sky-50 p-2 text-xs text-sky-900">Click one corner of the rectangle on the map, then the opposite corner.</p>
+        )}
+        {test.drawing && !test.rectDraw && (
           <p className="rounded bg-sky-50 p-2 text-xs text-sky-900">
             Click on the map to add corners around the place you want to test. Double-click or press
             “Finish” to close the area. Zoom in first for a precise outline.
@@ -93,6 +109,10 @@ export default function RainTestPanel({ test, map }: { test: RainTest; map: MlMa
         <button type="button" className="btn btn-primary w-full justify-center" disabled={!test.check.ok || busy} onClick={() => void test.run()}>
           {test.status === 'loading' ? 'Reading the terrain…' : test.status === 'running' ? `Raining… ${Math.round(test.progress * 100)}%` : '☔ Make it rain'}
         </button>
+        {test.leadMin > 0 && test.closed && (
+          <p className="rounded bg-amber-50 p-1.5 text-[11px] text-amber-900">PMD: rain expected in {Math.floor(test.leadMin / 60)} h {test.leadMin % 60 ? `${test.leadMin % 60} min` : ''} — this run shows now where the runoff will go when it comes, so teams and pumps can be sent ahead.</p>
+        )}
+        {test.refining != null && <p className="text-[11px] text-slate-500">Sharpening to the 16 m grid in the background… {Math.round(test.refining * 100)}%</p>}
         {test.status === 'running' && (
           <div className="h-1.5 overflow-hidden rounded bg-sky-100">
             <div className="h-full bg-sky-600 transition-all" style={{ width: `${Math.round(test.progress * 100)}%` }} />

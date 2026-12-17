@@ -50,6 +50,7 @@ export default function BreachPanel({ test }: { test: RainTest }) {
         className="mt-2 w-full rounded-md bg-amber-600 px-2 py-1.5 font-medium text-white disabled:opacity-40">
         {on && test.status === 'loading' ? 'Reading the terrain…' : on && test.status === 'running' ? `Water spreading… ${Math.round(test.progress * 100)}%` : '🌊 Break the bank'}
       </button>
+      {on && test.refining != null && <p className="mt-1 text-[11px] text-slate-500">Quick view ready. Sharpening to the 16 m grid in the background… {Math.round(test.refining * 100)}%</p>}
       {busy && (
         <button type="button" onClick={test.stop} className="mt-1.5 w-full rounded-md border border-rose-400 px-2 py-1 font-medium text-rose-700">■ Stop now (keep the water so far)</button>
       )}

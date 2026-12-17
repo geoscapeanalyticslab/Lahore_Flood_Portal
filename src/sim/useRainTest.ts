@@ -102,6 +102,8 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
 
   const snaps = useRef<Snapshot[]>([]);
   const worker = useRef<Worker | null>(null);
+  const runId = useRef(0);
+  const [refining, setRefining] = useState<number | null>(null); // progress of the 16 m pass, while it runs
   const minuteRef = useRef(0);
   const shown = useRef<Uint16Array | null>(null);
   const colours = useMemo(lut, []);
@@ -167,9 +169,38 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     setMode('rain');
     setPicking(false);
     setBreachPt(null);
+    setRectDraw(false);
+    setLeadMin(0);
     setDrawing(true);
   }, []);
-  const addPoint = useCallback((lng: number, lat: number) => setRing((r) => [...r, [lng, lat]]), []);
+  const startRect = useCallback(() => {
+    worker.current?.terminate();
+    snaps.current = [];
+    setNSnaps(0);
+    setStatus('idle');
+    setPonds([]);
+    setRing([]);
+    setMode('rain');
+    setPicking(false);
+    setBreachPt(null);
+    setLeadMin(0);
+    setRectDraw(true);
+    setDrawing(true);
+  }, []);
+  // rectangle drawing: two clicks, opposite corners
+  const [rectDraw, setRectDraw] = useState(false);
+  const addPoint = useCallback((lng: number, lat: number) => {
+    if (rectDraw && ring.length === 1) {
+      const [a0, a1] = ring[0];
+      setRing([[a0, a1], [lng, a1], [lng, lat], [a0, lat]]);
+      setDrawing(false);
+      setRectDraw(false);
+      return;
+    }
+    setRing((r) => [...r, [lng, lat]]);
+  }, [rectDraw, ring]);
+  /** PMD lead time shown with a rain test, minutes (0 = none) */
+  const [leadMin, setLeadMin] = useState(0);
   const finishDrawing = useCallback((fromDoubleClick = false) => {
     // a double-click also fires two clicks; the second one added a duplicate corner
     if (fromDoubleClick) setRing((r) => r.slice(0, -1));
@@ -182,6 +213,8 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     setStatus('idle');
     setPonds([]);
     setDrawing(false);
+    setMode('rain');
+    setBreachPt(null);
     setRing(r);
   }, []);
   /** choose the breach point: the test area becomes a ~5 km square around it */
@@ -329,19 +362,24 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
   );
 
   /* ---- run ---- */
-  const run = useCallback(async () => {
-    if (!check.ok || !check.plan || !terrain) return;
-    const d = check.plan;
-    worker.current?.terminate();
-    snaps.current = [];
-    setNSnaps(0);
-    setPonds([]);
-    setError(null);
-    setPlaying(false);
-    setProgress(0);
-    setDomain(d);
-    setStatus('loading');
-    snapRef.current = Math.max(120, Math.ceil(((hours + afterHours) * 3600) / 360 / 60) * 60);
+  /** one model run on domain d. 'preview' shows the water as it comes (coarser grid, a few seconds);
+   *  'full' runs on the 16 m grid in the background and replaces the preview when it is done. */
+  const runOn = useCallback(async (d: Domain, level: 'preview' | 'full', id: number): Promise<boolean> => {
+    if (!terrain) return false;
+    const preview = level === 'preview';
+    const local: Snapshot[] = [];
+    if (preview) {
+      worker.current?.terminate();
+      snaps.current = [];
+      setNSnaps(0);
+      setPonds([]);
+      setError(null);
+      setPlaying(false);
+      setProgress(0);
+      setDomain(d);
+      setStatus('loading');
+      snapRef.current = Math.max(120, Math.ceil(((hours + afterHours) * 3600) / 360 / 60) * 60);
+    } else setRefining(0);
     try {
       const z = await loadElevation(d, terrain.path, terrain.metaPath!);
       let mask: Uint8Array;
@@ -426,12 +464,18 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
         },
         snapshotSeconds: snapRef.current,
       };
+      if (runId.current !== id) return false;
       const w = new Worker(new URL('./floodWorker.ts', import.meta.url), { type: 'module' });
       worker.current = w;
-      setStatus('running');
+      if (preview) setStatus('running');
+      return await new Promise<boolean>((resolve) => {
       w.onmessage = (ev: MessageEvent<WorkerMessage>) => {
         const m = ev.data;
-        if (m.kind === 'snapshot') {
+        if (runId.current !== id) { w.terminate(); resolve(false); return; }
+        if (m.kind === 'snapshot' && !preview) {
+          local.push({ t: m.t, depth: m.depth, speed: m.speed, stats: m.stats });
+          setRefining(m.progress);
+        } else if (m.kind === 'snapshot') {
           snaps.current.push({ t: m.t, depth: m.depth, speed: m.speed, stats: m.stats });
           const count = snaps.current.length;
           setNSnaps(count);
@@ -440,6 +484,13 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
           minuteRef.current = live;
           setMinuteState(live);
         } else if (m.kind === 'done') {
+          if (!preview) {
+            // swap in the sharp 16 m result, keeping the moment the user is looking at
+            snaps.current = local;
+            setDomain(d);
+            setNSnaps(local.length);
+            setRefining(null);
+          }
           setRuntime(m.seconds);
           setSeries(snaps.current.map((x) => ({ minute: x.t / 60, stored: x.stats.storedVolume, out: x.stats.outflowVolume })));
           setPonds(
@@ -454,24 +505,43 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
           );
           setStatus('done');
           w.terminate();
+          resolve(true);
         } else {
-          setError(m.message);
-          setStatus('error');
+          if (preview) { setError(m.message); setStatus('error'); } else setRefining(null);
+          resolve(false);
         }
       };
       w.onerror = (ev) => {
-        setError(ev.message || 'The simulation stopped unexpectedly.');
-        setStatus('error');
+        if (preview) { setError(ev.message || 'The simulation stopped unexpectedly.'); setStatus('error'); } else setRefining(null);
+        resolve(false);
       };
       w.postMessage(req, [z.buffer, mask.buffer]);
+      });
     } catch (e) {
-      setError((e as Error).message);
-      setStatus('error');
+      if (preview) { setError((e as Error).message); setStatus('error'); } else setRefining(null);
+      return false;
     }
-  }, [check, terrain, ring, rainMm, hours, afterHours, losses, mode, breach, breachRect, river, breachQ]);
+  }, [terrain, ring, rainMm, hours, afterHours, losses, mode, breach, breachRect, river, breachQ]);
+
+  /** quick pass one zoom coarser (~33 m, the whole spread in a few seconds), then the 16 m run */
+  const run = useCallback(async () => {
+    if (!check.ok || !check.plan || !terrain || !terrainMeta) return;
+    const fine = check.plan;
+    const id = ++runId.current;
+    setRefining(null);
+    let coarse: Domain | null = null;
+    if (fine.z === terrainMeta.maxzoom) {
+      const p = planDomain(ring, fine.z - 1, terrainMeta.bounds, 520, true);
+      if (!('error' in p)) coarse = p;
+    }
+    const ok = await runOn(coarse ?? fine, 'preview', id);
+    if (ok && coarse && runId.current === id) void runOn(fine, 'full', id);
+  }, [check, terrain, terrainMeta, ring, runOn]);
 
   /** stop the run now: the water so far stays, and can be played back */
   const stop = useCallback(() => {
+    runId.current++;
+    setRefining(null);
     worker.current?.terminate();
     worker.current = null;
     if (snaps.current.length > 1) {
@@ -564,6 +634,10 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     addPoint,
     finishDrawing,
     useOutline,
+    startRect,
+    rectDraw,
+    leadMin,
+    setLeadMin,
     clear,
     rainMm,
     setRainMm,
@@ -596,6 +670,7 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     loopSeconds,
     setLoopSeconds,
     stop,
+    refining,
     danger,
     setDanger,
     hazard,
