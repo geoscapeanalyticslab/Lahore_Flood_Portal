@@ -43,7 +43,7 @@ export default function FisLayers({ map, data, show, plan, t, selected, onSelect
       map.addSource('fis-zones', { type: 'geojson', data: data.zones as never, promoteId: 'id' });
       map.addSource('fis-scn', { type: 'geojson', data: EMPTY });
       const zc = ['match', ['get', 'cls'], 'Very High', ZONE_COLORS['Very High'], 'High', ZONE_COLORS.High, 'Moderate', ZONE_COLORS.Moderate, ZONE_COLORS.Low];
-      map.addLayer({ id: 'fis-zones-fill', type: 'fill', source: 'fis-zones', paint: { 'fill-color': zc as never, 'fill-opacity': ['case', ['boolean', ['feature-state', 'sel'], false], 0.75, 0.48] as never } });
+      map.addLayer({ id: 'fis-zones-fill', type: 'fill', source: 'fis-zones', paint: { 'fill-color': zc as never, 'fill-opacity': ['case', ['boolean', ['feature-state', 'sel'], false], 0.7, 0.4] as never } });
       map.addLayer({ id: 'fis-zones-line', type: 'line', source: 'fis-zones', paint: { 'line-color': zc as never, 'line-width': ['case', ['boolean', ['feature-state', 'sel'], false], 3, 1] as never } });
       map.addLayer({ id: 'fis-uc-fill', type: 'fill', source: 'fis-ucs', paint: { 'fill-color': '#f97316', 'fill-opacity': ['case', ['boolean', ['feature-state', 'aff'], false], 0.28, ['boolean', ['feature-state', 'sel'], false], 0.2, 0] as never } });
       map.addLayer({ id: 'fis-uc-line', type: 'line', source: 'fis-ucs', paint: { 'line-color': ['case', ['boolean', ['feature-state', 'aff'], false], '#ea580c', '#475569'] as never, 'line-width': ['case', ['boolean', ['feature-state', 'aff'], false], 1.6, 0.6] as never, 'line-opacity': 0.75 } });
@@ -79,7 +79,10 @@ export default function FisLayers({ map, data, show, plan, t, selected, onSelect
       vis(['fis-uc-fill', 'fis-uc-line'], show.ucs);
       vis(['fis-scn-fill', 'fis-scn-line'], show.scenario && !!active);
       vis(['fis-avoid'], show.avoid && !!active);
-      for (const id of ['fis-zones-fill', 'fis-zones-line', 'fis-uc-fill', 'fis-uc-line', 'fis-scn-fill', 'fis-scn-line', 'fis-avoid']) if (map.getLayer(id)) map.moveLayer(id);
+      // zones and UC areas go UNDER the modelled water, so a flood always shows on top of them
+      const under = map.getLayer('water') ? 'water' : undefined;
+      for (const id of ['fis-zones-fill', 'fis-zones-line', 'fis-uc-fill', 'fis-uc-line']) if (map.getLayer(id)) map.moveLayer(id, under);
+      for (const id of ['fis-scn-fill', 'fis-scn-line', 'fis-avoid']) if (map.getLayer(id)) map.moveLayer(id);
     };
     apply();
     const iv = window.setInterval(apply, 2000);

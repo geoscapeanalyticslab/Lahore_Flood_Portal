@@ -141,7 +141,7 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
         if (dmin > 2) return { ok: false, message: `This point is ${dmin.toFixed(1)} km from the Ravi. Click on or next to the river bank.`, plan: null };
       }
       // the full GEM-15 resolution (~16 m) for the breach, on a larger grid
-      const p = planDomain(ring, terrainMeta.maxzoom, terrainMeta.bounds, 780, true);
+      const p = planDomain(ring, terrainMeta.maxzoom, terrainMeta.bounds, 520, true);
       if ('error' in p) return { ok: false, message: p.error, plan: null };
       return { ok: true, message: null, plan: p };
     }
@@ -208,7 +208,8 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     setDrawing(false);
     setMode('breach');
     setBreachPt([lng, lat]);
-    const dLat = 2.4 / 111.32, dLon = 2.4 / (111.32 * Math.cos((lat * Math.PI) / 180));
+    // a compact area around the breach keeps the run to seconds; ~6 x 6 km at 16 m
+    const dLat = 1.5 / 111.32, dLon = 1.5 / (111.32 * Math.cos((lat * Math.PI) / 180));
     setRing([[lng - dLon, lat - dLat], [lng + dLon, lat - dLat], [lng + dLon, lat + dLat], [lng - dLon, lat + dLat]]);
   }
   const startPicking = useCallback(() => {
@@ -224,8 +225,9 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     setDanger(false);
     setDomain(null);
     setMode('breach');
-    setHours((h) => (h < 3 ? 12 : h));
-    setAfterHours((h) => (h < 3 ? 6 : h));
+    // short defaults so the water spreads within seconds; longer runs can be typed in
+    setHours(3);
+    setAfterHours(1);
     setPicking(true);
   }, []);
   const clear = useCallback(() => {
