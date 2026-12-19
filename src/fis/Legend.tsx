@@ -57,13 +57,13 @@ function Detail({ k }: { k: LayerKey }) {
 
 export default function Legend({ keys, show, toggle, local }: { local?:boolean; keys: LayerKey[]; show: Record<LayerKey, boolean>; toggle: (k: LayerKey) => void }) {
   const [expanded,setExpanded]=useState<boolean>();
-  const open=expanded??!local;
+  const open=expanded??false;
   const [more, setMore] = useState(false);
   const on = keys.filter((k) => show[k]);
   const off = keys.filter((k) => !show[k]);
   return (
-    <div className="fis-legend pointer-events-auto absolute bottom-3 right-3 z-20 w-[232px] rounded-lg border border-slate-200 bg-white/95 text-[11px] shadow-lg backdrop-blur">
-      <button onClick={() => setExpanded(!open)} className="flex w-full items-center justify-between px-2.5 py-1.5 font-semibold text-slate-900">
+    <div className="fis-legend pointer-events-auto absolute bottom-9 right-3 z-20 w-[232px] rounded-lg border border-slate-200 bg-white/95 text-[11px] shadow-lg backdrop-blur">
+      <button aria-expanded={open} onClick={() => setExpanded(!open)} className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 font-semibold text-slate-900">
         <span>Legend &amp; layers <span className="font-normal text-slate-500">({on.length})</span></span><span className="text-slate-500">{open ? '▾' : '▸'}</span>
       </button>
       {open && (

@@ -51,6 +51,7 @@ describe('response paths',()=>{
     const r=await assess(network,start,end,[],(x,y)=>!y&&Math.abs(x-.001)<.0001?.03:0,signal);
     expect(r.route?.links.length).toBe(3);
     expect(r.direct?.links[0].status).toBe('water');
+    expect(r.direct?.links[0].wetPoint?.[0]).toBeCloseTo(.001,3);
   });
   it('reroutes on a damage report and respects one way roads',async()=>{
     expect((await assess(network,start,end,[[.001,0]],()=>0,signal)).route?.links.length).toBe(3);

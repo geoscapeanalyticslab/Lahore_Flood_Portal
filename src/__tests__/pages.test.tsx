@@ -113,7 +113,7 @@ afterEach(cleanup);
 
 const ROUTES: [string, string, string[]][] = [
   // path, a string that must appear, extra strings that must appear
-  ['/', 'Flood Intelligence System', ['Overview', 'Rainfall Forecast', 'Urban Flooding', 'Riverine Flooding', 'Cameras', 'Departments', 'Response', 'Demo Data', 'Run Scenario', 'Key figures', 'Active alerts', 'Legend & layers', 'PMD rain forecast', 'Full Lahore', 'Street map', 'Street photos', 'Max rain next 2 h (PMD)', 'Lakshmi Chowk', 'Open the dashboard', 'What do you want to see?']],
+  ['/', 'Flood Intelligence System', ['Overview', 'Forecast', 'Flooding', 'Susceptibility', 'Cameras', 'Departments', 'Response', 'Demo Data', 'Run Scenario', 'Key figures', 'Active alerts', 'Legend & layers', 'Full Lahore', 'Map options', 'Max rain next 2 h (PMD)', 'Lakshmi Chowk', 'Open the dashboard', 'What do you want to see?']],
   // every old address now opens the one dashboard
   ['/map', 'Flood Intelligence System', []],
   ['/scenarios', 'Flood Intelligence System', []],
@@ -162,8 +162,8 @@ async function renderAt(path: string) {
 describe('Rain test panel', () => {
   it('asks for an area before it will run', async () => {
     await renderAt('/');
-    fireEvent.click(screen.getByRole('tab', { name: 'Urban Flooding' }));
-    fireEvent.click(screen.getByRole('tab', { name: 'Your rain' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Flooding' }));
+    fireEvent.change(screen.getByLabelText('Rainfall tool'),{target:{value:'draw'}});
     // the area is drawn by hand only — no place search
     expect(document.body.textContent).not.toContain('Find a place');
     const run = screen.getByRole('button', { name: '☔ Make it rain' });
@@ -178,20 +178,27 @@ describe('Rain test panel', () => {
 describe('Flood Intelligence System tabs', () => {
   it('every tab opens with its content, and the legend lists what is on the map', async () => {
     await renderAt('/');
-    const want: [string, string[]][] = [
-      ['Rainfall Forecast', ['PMD forecast', 'Hourly', 'Very heavy (50+ mm)']],
-      ['Urban Flooding', ['Urban flooding', 'Storms', 'Your rain', 'Severe storm (1 in 10 years)', 'Flood-prone spots (water depth)', 'WASA disposal stations', 'Modelled water depth']],
-      ['Riverine Flooding', ['Riverine risk zones', 'Very High', 'What if the bank breaks?', 'Relief shelters']],
-      ['Cameras', ['Demo Feed', 'Flood cameras', 'Online']],
-      ['Departments', ['Rescue 1122', 'Incidents', 'First aid kits']],
-      ['Response', ['Forecast-to-response scenario', 'Run Scenario', 'Actions', 'Union Councils']],
-    ];
-    for (const [tab, texts] of want) {
-      fireEvent.click(screen.getByRole('tab', { name: tab }));
-      await waitFor(() => { for (const t of texts) expect(document.body.textContent, `${tab}: ${t}`).toContain(t); });
-    }
-    // switching a layer off removes it from the legend
-    fireEvent.click(screen.getByRole('tab', { name: 'Departments' }));
+    const tab=(name:string)=>fireEvent.click(screen.getByRole('tab',{name}));
+    const view=(value:string)=>fireEvent.change(screen.getByLabelText('Workspace view'),{target:{value}});
+    const expectText=(...values:string[])=>{for(const t of values) expect(document.body.textContent).toContain(t);};
+    expect(screen.getAllByRole('tab')).toHaveLength(4);
+    expect(screen.queryByLabelText('Hide PMD rain forecast')).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:/Legend & layers/}));
+    expectText('PMD rain forecast');
+    tab('Forecast');
+    expectText('PMD forecast','Hourly','Very heavy (50+ mm)');
+    tab('Flooding');
+    expectText('Urban flooding','Storms','Your rain','Severe storm (1 in 10 years)','Modelled water depth');
+    fireEvent.click(screen.getByRole('button',{name:/More layers/}));
+    expectText('Flood-prone spots (water depth)','WASA disposal stations');
+    view('river');
+    expectText('Riverine risk zones','Very High','What if the bank breaks?','Relief shelters');
+    tab('Response');
+    expectText('Forecast-to-response scenario','Run Scenario','Actions','Union Councils');
+    view('cameras');
+    expectText('Demo Feed','Flood cameras','Online');
+    view('departments');
+    expectText('Rescue 1122','Incidents','First aid kits');
     fireEvent.click(screen.getByLabelText('Hide Relief shelters'));
     expect(screen.queryByLabelText('Hide Relief shelters')).toBeNull();
   });

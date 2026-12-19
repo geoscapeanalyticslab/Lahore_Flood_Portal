@@ -1,29 +1,33 @@
 import {useEffect,useState} from 'react';
 import type {Map as MlMap} from 'maplibre-gl';
 import type {Feature, LineString, Point as GeoPoint} from 'geojson';
+import {coverage} from "./coverage";
 import {assess,metres,roads,type Point,type Sample} from './routing';
 import type {Camera} from './data';
 
 type Result=Awaited<ReturnType<typeof assess>>;
 type Mode='Start'|'Destination'|'Damage';
 type Props={map:MlMap|null; sample:Sample; stamp:string; ready:boolean; cams:Camera[];
+  damage:Point[]; setDamage:React.Dispatch<React.SetStateAction<Point[]>>;
+  inspect:(p:Point|null)=>void;
   checkCamera:(id:string)=>void; pickRef:{current:((p:Point)=>void)|null}};
 
-export default function RoutePanel({map,sample,stamp,ready,cams,checkCamera,pickRef}:Props){
+export default function RoutePanel({map,sample,stamp,ready,cams,checkCamera,pickRef,damage,setDamage,inspect}:Props){
   const [mode,setMode]=useState<Mode|null>(null);
   const [a,setA]=useState<Point>(),[b,setB]=useState<Point>();
-  const [damage,setDamage]=useState<Point[]>([]);
+
   const [result,setResult]=useState<Result>();
   const [status,setStatus]=useState('');
   const [open,setOpen]=useState(false);
   useEffect(()=>{
     pickRef.current=!open||!mode ? null : p=>{
+      inspect(null);
       if(mode==='Start'){setA(p);setMode('Destination');}
       else if(mode==='Destination'){setB(p);setMode(null);}
       else {setDamage(list=>[...list,p]);setMode(null);}
     };
     return ()=>{pickRef.current=null;};
-  },[mode,open,pickRef]);
+  },[mode,open,pickRef,inspect,setDamage]);
   useEffect(()=>{
     setResult(undefined); setStatus('');
     if(!open || !a || !b || !ready) return;
@@ -55,15 +59,18 @@ export default function RoutePanel({map,sample,stamp,ready,cams,checkCamera,pick
     return ()=>{if(!map.getSource('response-path'))return;
       map.removeLayer('response-points');map.removeLayer('response-lines');map.removeSource('response-path');};
   },[map,open,result,a,b,damage,ready]);
-  const near=b?cams.filter(c=>c.status==='Online').map(c=>({c,d:metres([c.lon,c.lat],damage.at(-1)??b)})).sort((l,r)=>l.d-r.d)[0]:null;
+  const report=damage.at(-1);
+  const wet=ready?result?.direct?.links.find(l=>l.status==='water')?.wetPoint:undefined;
+  const target=report??wet??b;
+  const near=target?cams.filter(c=>c.status==='Online').map(c=>({c,d:metres([c.lon,c.lat],target)})).sort((l,r)=>l.d-r.d)[0]:null;
   return <section className="fis-card p-3 text-xs space-y-2">
-    <button className="w-full text-left font-semibold text-teal-300" aria-expanded={open} onClick={()=>{setOpen(!open);setMode(null);}}>Rescue route · demo {open?'−':'+'}</button>
+    <button className="w-full text-left font-semibold text-teal-300" aria-expanded={open} onClick={()=>{setOpen(!open);setMode(null);inspect(null);}}>Rescue route · demo {open?'−':'+'}</button>
     {open && <>
       <p>Choose two road junctions within 4.5 km. Orange damage reports close segments within 18 m.</p>
       <div className="flex flex-wrap gap-1">
         {(['Start','Destination','Damage'] as const).map(k=><button key={k} className="route-btn" aria-pressed={mode===k} onClick={()=>setMode(mode===k?null:k)}>{k}</button>)}
-        <button className="route-btn" onClick={()=>{setA(undefined);setB(undefined);setDamage([]);setMode(null);}}>Reset</button>
-        {damage.length>0&&<button className="route-btn" onClick={()=>setDamage(damage.slice(0,-1))}>Undo damage</button>}
+        <button className="route-btn" onClick={()=>{setA(undefined);setB(undefined);setDamage([]);inspect(null);setMode(null);}}>Reset</button>
+        {damage.length>0&&<button className="route-btn" onClick={()=>{setDamage(damage.slice(0,-1));inspect(null);}}>Undo damage</button>}
       </div>
       {mode&&<p className="text-amber-300">Click the map · {mode}</p>}
       {!ready&&<p>Wait for model data and pause playback to check roads.</p>}
@@ -75,7 +82,10 @@ export default function RoutePanel({map,sample,stamp,ready,cams,checkCamera,pick
           'No dry connection found. Do not dispatch.'}</p>
         <p>Nearest junction offsets {result.snap.map(s=>Math.round(s.dist)+' m').join(' / ')}. Access to those junctions is unchecked.</p>
       </>}
-      {near&&<button className="route-btn" onClick={()=>checkCamera(near.c.id)}>Enable nearest camera · {near.c.name} ({Math.round(near.d)} m from {damage.length?'report':'destination'})</button>}
+      {wet && <button className="route-btn" onClick={()=>inspect(wet)}>View flooded road · simulated camera</button>}
+      {report && <button className="route-btn" onClick={()=>inspect(report)}>View damaged road · simulated camera</button>}
+      {near && report && !coverage(near.c).covers(report) && <p className="text-amber-300">Report outside nearest camera’s demo sector. No visual confirmation.</p>}
+      {near&&<button className="route-btn" onClick={()=>checkCamera(near.c.id)}>Enable nearest camera · {near.c.name} ({Math.round(near.d)} m from {report?'report':wet?'flooded segment':'destination'})</button>}
       <p className="text-slate-400">Gray shows the original path. Teal excludes ≥1 cm modelled water, missing depths, tunnels and raised roads. OSM turn restrictions and real conditions unverified. Training only.</p>
     </>}
   </section>;

@@ -34,7 +34,7 @@ function restack(m: MlMap) {
 // Display palette (decoration only, no data meaning): sandy/cream walls, grey-purple roofs
 // varied, soft city colours: cream, terracotta, blue-grey, sand-yellow, lilac (walls) with matching roofs
 // Lahore-like plastered and brick facades (cream, brick, pale pink, sand, grey-blue) and flat concrete roofs
-const WALLS = ['#efe3c8', '#c98262', '#e9c9bc', '#e7d099', '#c3ccd4'];
+const WALLS = ['#e2d6c0', '#af7157', '#d7bfa6', '#ccb598', '#c6c5bd'];
 const ROOFS = ['#b9b2a6', '#9a5f48', '#aaa3a6', '#b8a679', '#8f99a4'];
 const GLASS = [70, 96, 122];
 
@@ -51,7 +51,7 @@ const H_EXPR = ['*', N_EXPR, STOREY];
 const BAND_IDS: string[] = [];
 for (let k = 0; k < MAX_BANDS; k++) BAND_IDS.push(`bwall-${k}`, `bwin-${k}`);
 BAND_IDS.push('bupper', 'btop');
-const ORDER = ['bg', 'base', 'sat', 'hill', 'greens', 'parks', 'roads-case', 'roads-line', 'roads-centre', 'roads-edge-l', 'roads-edge-r', 'buildings-flat', 'natwater-fill', 'natwater-line', 'water', 'gfsm', 'place-labels', 'outside-mask', 'roads-q', 'traffic', 'bridge-piers', 'bridge-deck', 'bridge-top', 'bridge-rail', 'trees', 'tree-trunks', 'buildings', ...BAND_IDS, 'roofs', 'roof-extras', 'agents', 'mly-seq', 'mly-img', 'user-fill', 'user-line', 'user-vertex', 'user-pond', 'user-pond-label', 'district-glow', 'district-halo', 'district-line', 'response-lines', 'response-points'];
+const ORDER = ['bg', 'base', 'sat', 'hill', 'greens', 'parks', 'roads-case', 'roads-line', 'roads-centre', 'roads-edge-l', 'roads-edge-r', 'buildings-flat', 'natwater-fill', 'natwater-line', 'water', 'gfsm', 'place-labels', 'outside-mask', 'roads-q', 'traffic', 'bridge-piers', 'bridge-deck', 'bridge-top', 'bridge-rail', 'bridge-edge', 'trees', 'tree-trunks', 'buildings', ...BAND_IDS, 'roofs', 'roof-extras', 'agents', 'mly-seq', 'mly-img', 'user-fill', 'user-line', 'user-vertex', 'user-pond', 'user-pond-label', 'district-glow', 'district-halo', 'district-line', 'response-lines', 'response-points'];
 const PATTERN_ZOOMS = [15, 16, 17, 18, 19, 20];
 
 /** pier + glass stripes, one image per wall colour and zoom, sized so a window is ~3.6 m apart on the ground */
@@ -63,8 +63,8 @@ function addWindowImages(m: MlMap) {
     for (let y = 0; y < H; y++)
       for (let x = 0; x < W; x++) {
         const o = (y * W + x) * 4;
-        const glass = x >= 5 && x < 14;
-        const shine = x === 6 || x === 7 ? 22 : 0;
+        const glass = x >= 4 && x < 14 && x !== 9;
+        const shine = x === 5 || x === 10 ? 29 : y===0 ? -10 : 0;
         const c = glass ? [GLASS[0] + shine, GLASS[1] + shine, GLASS[2] + shine] : [wr * 0.94, wg * 0.94, wb * 0.94];
         data[o] = c[0]; data[o + 1] = c[1]; data[o + 2] = c[2]; data[o + 3] = 255;
       }
@@ -82,7 +82,7 @@ const winPattern = () => {
   for (const z of PATTERN_ZOOMS.slice(1)) e.push(z, byColour(z));
   return e;
 };
-const GREENS = ['#7cc35a', '#8fd16b', '#6db64c', '#9ad877'];
+const GREENS = ['#547049', '#73905c', '#3c6449', '#829a58'];
 
 const BASE = {
   // Google-Maps-like street map (colour roads, parks, water, names). Google's own map tiles
@@ -497,10 +497,11 @@ export default function StormMap(p: StormMapProps) {
         const bl = (id: string, k: string, color: string, base: unknown, top: unknown, minzoom = 14) =>
           m.addLayer({ id, type: 'fill-extrusion', source: 'bridges', 'source-layer': 'bridges', minzoom, filter: ['==', ['get', 'k'], k],
             paint: { 'fill-extrusion-color': color, 'fill-extrusion-base': base, 'fill-extrusion-height': top, 'fill-extrusion-opacity': 1, 'fill-extrusion-vertical-gradient': true } } as never, 'district-line');
-        bl('bridge-piers', 'p', '#bdb6aa', 0, ['get', 't'], 15);
+        bl('bridge-piers', 'p', '#8e8980', 0, ['get', 't'], 15);
         bl('bridge-deck', 'd', '#c9c2b5', ['get', 'b'], ['-', ['get', 't'], 0.12]);
-        bl('bridge-top', 'd', '#7f8287', ['-', ['get', 't'], 0.12], ['get', 't']);
-        bl('bridge-rail', 'r', '#e9e5dc', ['get', 'b'], ['get', 't'], 15.5);
+        bl('bridge-top', 'd', '#515960', ['-', ['get', 't'], 0.12], ['get', 't']);
+        bl('bridge-edge', 'r', '#b89445', ['get','b'], ['+', ['get','b'],0.18], 15);
+        bl('bridge-rail', 'r', '#f0e6cb', ['get', 'b'], ['get', 't'], 15);
         // hide the flat road under a deck once the decks show
         for (const id of ['roads-case', 'roads-line', 'roads-centre', 'roads-edge-l', 'roads-edge-r'])
           if (m.getLayer(id)) {
@@ -519,7 +520,7 @@ export default function StormMap(p: StormMapProps) {
       }
       const styled = live.current.basemap === 'styled' ? 'visible' : 'none';
       for (const id of ['greens', 'parks', 'roads-case', 'roads-line', 'roads-centre', 'roads-edge-l', 'roads-edge-r']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', styled);
-      for (const id of ['bridge-piers', 'bridge-deck', 'bridge-top', 'bridge-rail']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', live.current.buildings ? 'visible' : 'none');
+      for (const id of ['bridge-piers', 'bridge-deck', 'bridge-top', 'bridge-rail', 'bridge-edge']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', live.current.buildings ? 'visible' : 'none');
       if (m.getLayer('roofs')) m.setLayoutProperty('roofs', 'visibility', live.current.lowPower ? 'none' : 'visible');
       // light detail: plain blocks all the way in, no window bands or roof-tops
       const bOn = live.current.buildings;

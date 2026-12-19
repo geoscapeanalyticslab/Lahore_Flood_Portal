@@ -4,7 +4,7 @@ import {latToPx, lonToPx} from '../sim/grid';
 export type Point=[number, number];
 export type Road=[number,number,number,number,number,number,number,number,number,number[]];
 export type Sample=(lng:number,lat:number)=>number|null;
-type Link={start:string; end:string; points:Point[]; length:number; status:'dry'|'unknown'|'water'|'damage'};
+type Link={wetPoint?:Point;start:string; end:string; points:Point[]; length:number; status:'dry'|'unknown'|'water'|'damage'};
 export const metres=(a:Point,b:Point)=>Math.hypot((a[0]-b[0])*95000,(a[1]-b[1])*111320);
 
 export async function roads(a:Point,b:Point){
@@ -88,6 +88,7 @@ export async function assess(raw:Road[],a:Point,b:Point,damage:Point[],sample:Sa
     }
     // No deck heights or tunnel drainage are available. Don't infer access there.
     let unknown=!!e[6]||!!e[8], water=false,damaged=false,length=0;
+    let wetPoint:Point|undefined;
     for(let i=1;i<points.length;i++){
       const p=points[i-1],q=points[i],len=metres(p,q);
       length+=len;
@@ -96,13 +97,13 @@ export async function assess(raw:Road[],a:Point,b:Point,damage:Point[],sample:Sa
         const lon=p[0]+(q[0]-p[0])*j/steps,lat=p[1]+(q[1]-p[1])*j/steps;
         const depth=sample(lon,lat);
         if(depth==null || !Number.isFinite(depth)) unknown=true;
-        else if(depth>=.01) water=true;
+        else if(depth>=.01){water=true;wetPoint??=[lon,lat];}
         for(const report of reports) if(metres(report.p,[lon,lat])<=18){
           report.matched=true; damaged=true;
         }
       }
     }
-    const link:Link={start:points[0].join(','),end:points.at(-1)!.join(','),points,length,
+    const link:Link={wetPoint,start:points[0].join(','),end:points.at(-1)!.join(','),points,length,
       status:damaged?'damage':water?'water':unknown?'unknown':'dry'};
     if(damaged||water) blocked.push(link);
     add(link);

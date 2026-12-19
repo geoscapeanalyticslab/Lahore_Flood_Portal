@@ -8,11 +8,16 @@ import {
 import type { Selection } from './FisLayers';
 
 export type FisTab = 'gfsm' | 'overview' | 'forecast' | 'urban' | 'river' | 'cameras' | 'departments' | 'response';
-export const TABS: [FisTab, string][] = [
-  ['overview', 'Overview'], ['gfsm', 'Susceptibility'], ['forecast', 'Rainfall Forecast'], ['urban', 'Urban Flooding'], ['river', 'Riverine Flooding'],
-  ['cameras', 'Cameras'], ['departments', 'Departments'], ['response', 'Response'],
+export const TABS: [FisTab,string,FisTab[]][] = [
+  ['overview','Overview',['overview','gfsm']],
+  ['forecast','Forecast',['forecast']],
+  ['urban','Flooding',['urban','river']],
+  ['response','Response',['response','departments','cameras']],
 ];
-
+export const VIEWS:Record<FisTab,string> = {
+  overview:'Dashboard',gfsm:'Susceptibility',forecast:'Rainfall Forecast',urban:'Urban Flooding',
+  river:'Riverine Flooding',response:'Response plan',departments:'Departments',cameras:'Cameras',
+};
 interface Ctx { d: FisData; plan: ScenarioPlan; t: number; select: (s: Selection) => void; selected: Selection }
 const active = (t: number) => t >= 0;
 

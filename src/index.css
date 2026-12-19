@@ -344,3 +344,18 @@ body {
 @media(prefers-reduced-motion:reduce){
   .fis-app * {animation-duration:.01ms!important;animation-iteration-count:1!important;transition:none!important}
 }
+
+.fis-app .view-picker {
+  padding:9px 12px; width:100%; border-radius:8px; background:#112841;
+  border:1px solid #355471; color:#ebf6ff; font-size:13px; font-weight:600;
+}
+.fis-panel > .view-picker { color:#65ebd6; flex:none }
+.fis-app summary {cursor:pointer; color:#a6c7df; font-weight:600; padding:3px 0}
+.fis-app details[open] summary {margin-bottom:8px}
+.fis-grid .fis-legend:has(button[aria-expanded=false]) {width:auto}
+@media(min-width:1200px) and (max-width:1599px) {
+  .fis-app .fis-grid {grid-template-columns: minmax(290px,23%) minmax(0,1fr) minmax(270px,21%);}
+}
+@media(max-width:480px) {
+ .fis-header .fis-tabs button {padding:7px 4px; font-size:12px;flex:1}
+}

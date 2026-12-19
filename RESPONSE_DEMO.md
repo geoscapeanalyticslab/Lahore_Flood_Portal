@@ -69,3 +69,24 @@ map to select sites for inspection. The storm solver, camera depths and
 routing checks never substitute these classes for measurements. Before
 operational use, evaluate against independent local flood outlines, surveyed
 depths and road inspections across held-out events and neighbourhoods.
+
+## Navigation and city display
+
+Overview includes Susceptibility. Forecast includes the PMD example.
+Flooding switches between Urban and Riverine. Response includes Departments
+and Cameras. The selector above the left panel changes the current view.
+The legend starts closed. Use Map options for traffic, Orange Line and map styles.
+
+Orange Line is a schematic based on station points in the
+[PITB tender](https://pitb.gov.pk/system/files/Tender%20Doc-WiFi-%28DC-15%29-25-Mar-24.pdf#page=78).
+Chauburji is approximate. Straight segments, shuttle movements, platform and deck
+dimensions are illustrative. The central section is drawn without a viaduct.
+The layer flattens display terrain only. It supplies no flood protection,
+timetable or route connectivity. Ambient traffic runs independently of the model.
+
+Each synthetic camera uses a different preset sector. The cone is illustrative
+and does not model obstruction or verify a camera installation. A manual damage
+report adds barricades to synthetic views covering that point. The rescue panel
+can also reconstruct a report or a sampled wet point on the direct route even
+when no fixed camera covers it. These scenes cannot confirm the hazard or the
+condition of an alternative route. No graphics are composited on external feeds.

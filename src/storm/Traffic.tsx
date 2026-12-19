@@ -32,13 +32,16 @@ const LANE_W = [3.0, 2.8, 2.2, 2.1, 1.9, 1.6, 1.5]; // lane spacing, m (kept ins
 
 type Part = { l: number; w: number; off: number; b: number; h: number; c: string };
 type VType = { name: string; L: number; W: number; vmax: number; acc: number; s0: number; parts: (c: string) => Part[]; colors: string[]; minCls: number };
-const BODY = ['#e63946', '#f4a261', '#2a9d8f', '#457b9d', '#f7f7f2', '#1d3557', '#e9c46a', '#9aa5b1', '#ffffff', '#c0392b'];
+const BODY = ['#e5e7e5','#d1d3cf','#a5adb1','#384956','#f7f7f2','#23313d','#b9aa90','#9aa5b1','#ffffff','#84332c'];
 const TYPES: Record<string, VType> = {
   car: {
     name: 'car', L: 4.3, W: 1.8, vmax: 22, acc: 1.6, s0: 2, minCls: 6, colors: BODY,
     parts: (c) => [
       { l: 4.3, w: 1.8, off: 0, b: 0.25, h: 0.95, c },
-      { l: 2.3, w: 1.6, off: -0.25, b: 0.95, h: 1.5, c: '#2f3a4a' },
+      { l: 2.55, w: 1.65, off: -0.25, b: 0.95, h: 1.42, c: '#293c46' },
+      { l: 1.78, w: 1.54, off: -0.35, b: 1.42, h: 1.51, c },
+      { l: .12, w: 1.55, off: -2.13, b: .54, h: .71, c:'#ce3e2e' },
+      { l: .12, w: 1.55, off: 2.13, b: .54, h: .71, c:'#fff4cd' },
     ],
   },
   moto: {

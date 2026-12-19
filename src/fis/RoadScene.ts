@@ -1,22 +1,27 @@
+import {coverage} from './coverage';
 import type { Camera } from './data';
 
 // Pinhole projection in metres. Rotate about a fixed roadside pole, 5 m above the road.
 export function roadScene(g: CanvasRenderingContext2D, cam: Camera) {
   const river = cam.kind === 'river';
-  let seed = Number(cam.id.split('-')[1]) || 1;
+  const {n,type,fov}=coverage(cam);
+  const garden=type==='Campus'||type==='Park edge';
+  const pole=4.6+(n*7%13)*.21;
+  const offset=4.2+(n*11%12)*.14;
+  let seed=n;
   const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
   const phase = random() * 20000;
   for(let j=0;j<phase%9;j++) random();
   const blocks = Array.from({length: 24}, () => ({
-    height: 5 + random()*10, tint: ['#a99078','#c2b39f','#bca28b','#928575','#beb8ab'][Math.floor(random()*5)],
+    height: 4 + random()*(type==="Residential"?4:type==="Boulevard"?22:11), tint: ['#a99078','#c2b39f','#bca28b','#928575','#beb8ab'][Math.floor(random()*5)],
     sign: ['#126456','#963f35','#325678','#604633'][Math.floor(random()*4)]
   }));
   const rain = Array.from({length: 225}, () => [random()*960,random()*560,350+random()*300]);
   let sn = 0, cs = 1, focal = 680;
   function point(x:number,z:number,h=0) {
-    x += 4.4;
+    x += offset;
     const k = focal / Math.max(.3,z*cs+x*sn);
-    return [480+(x*cs-z*sn)*k, 66+(5-h)*k,k];
+    return [480+(x*cs-z*sn)*k, 66+(pole-h)*k,k];
   }
   function poly(color:string,...pts:number[][]) {
     g.fillStyle=color;
@@ -72,8 +77,9 @@ export function roadScene(g: CanvasRenderingContext2D, cam: Camera) {
     }
   }
   let travel=0,walk=0;
-  return (t:number,dt:number,d:number,wet:boolean,yaw:number,zoom:number)=>{
-    sn=Math.sin(yaw); cs=Math.cos(yaw); focal=680*zoom;
+  return (t:number,dt:number,d:number,wet:boolean,yaw:number,zoom:number,closed=false)=>{
+    yaw+=.045*Math.sin(n*3.7);
+    sn=Math.sin(yaw); cs=Math.cos(yaw); focal=480/Math.tan(fov*Math.PI/360)*zoom;
     travel+=dt*Math.max(0,1-d/.32)*(wet?5:8);
     walk+=dt*(d>.22?0:1.25);
     g.fillStyle=wet?'#a4b0b5':'#c3d7df'; g.fillRect(0,0,960,540);
@@ -93,6 +99,10 @@ export function roadScene(g: CanvasRenderingContext2D, cam: Camera) {
     for(let i=11;i>=0;i--) for(const side of [-1,1]) {
       if(river && side===1) continue;
       const b=blocks[2*i+(side>0?1:0)], z=5+i*9,x=side*7;
+      if(garden && side===1) {
+        strip(x,29,z,z+9,.18,'#687957');
+        facade(x,z,9,1.2,0,'#baac92');
+      } else {
       poly('#796e63',point(x,z),point(x*3,z),point(x*3,z,b.height),point(x,z,b.height));
       facade(x,z,9,b.height,0,b.tint);
       for(let h=3.8;h<b.height-1.3;h+=2.9) for(let j=0;j<4;j++) {
@@ -103,11 +113,23 @@ export function roadScene(g: CanvasRenderingContext2D, cam: Camera) {
       facade(x,z,9,.85,2.8,b.sign);
       for(let j=0;j<20;j++) facade(x,z+.4+j*.4,.25,.32,3.05,'#ffffff88');
       strip(x,-side,z,z+9,2.8,'#c4b190');
-      if(i%2===0) {
+      }
+      if(garden || (i+n)%(type==='Market'?4:2)===0) {
         facade(side*6.45,z+3,.23,5.4,0,'#524c40');
         const [a,b,k]=point(side*6.45,z+3,5.4);
         for(let j=0;j<65;j++) oval(a+Math.cos(j*5)*k*1.05,b+Math.sin(j*7)*k,k*(.26+j%5*.06),k*.44,['#314937','#425d40','#536c49','#374e3b','#526740'][j%5]);
       }
+    }
+    if(type==='Flyover'){
+      const z=23+n%6;
+      for(const x of [-5.4,5.4]) poly('#938c82',point(x,z),point(x+1,z),point(x+1,z,5.6),point(x,z,5.6));
+      strip(-5,10,z,z+10,.02,'#18223355');
+      for(const [h,c] of [[5.6,'#7f7b74'],[6.5,'#c0b8a8'],[7.4,'#4a5154']] as const)
+        poly(c,point(-24,z,h),point(24,z,h),point(24,z,h+.9),point(-24,z,h+.9));
+    }
+    if(type==='Boulevard') for(let z=90;z>5;z-=14){
+      facade(4.2,z,.13,6,0,'#353f49');
+      strip(2,2.3,z,z+.25,6,'#d4d6cd');
     }
     // Kerb depressions join across the road as the example water level rises.
     if(d>0) {
@@ -121,10 +143,27 @@ export function roadScene(g: CanvasRenderingContext2D, cam: Camera) {
       }
     }
     const drawables:{z:number,paint:()=>void}[]=[];
+    if(closed) {
+      const h=Math.max(.025,d+.02);
+      if(d<.04){
+        for(let i=0;i<4;i++){
+          const z=17+i*1.5;
+          poly('#201e1b',point(-3,z,h),point(-1,z+.5,h),point(1,z-.4,h),point(3,z+.4,h),point(.6,z+.1,h),point(-1,z+1,h));
+        }
+        oval(...(point(0,18,h).slice(0,2) as [number,number]),75,16,'#282522');
+      }
+      for(const z of [24,14]){
+        for(const x of [-3,0,3]) facade(x,z,.2,1.2,h,'#33383b');
+        for(let j=0;j<14;j++){
+          const x=-3.5+j*.5;
+          poly(j%2?'#fb5b22':'#fff5db',point(x,z,h+.56),point(x+.5,z,h+.56),point(x+.75,z,h+1.2),point(x+.25,z,h+1.2));
+        }
+      }
+    }
     for(let i=0;i<10;i++) {
       const side=i%2?1:-1;
       const z=3+((i*11+phase-side*travel)%110+110)%110;
-      drawables.push({z,paint:()=>car(side*1.95,z,['#d3d5d2','#83959e','#923e34','#eceae2','#38474f'][i%5],d)});
+      if(!closed) drawables.push({z,paint:()=>car(side*1.95,z,['#d3d5d2','#83959e','#923e34','#eceae2','#38474f'][i%5],d)});
       const y=4+((i*7+phase+side*walk)%70+70)%70;
       if(d<.6) drawables.push({z:y,paint:()=>{
         const [a,b,k]=point(side*4.97,y,.17);
