@@ -7,9 +7,9 @@ import {
 } from './data';
 import type { Selection } from './FisLayers';
 
-export type FisTab = 'overview' | 'forecast' | 'urban' | 'river' | 'cameras' | 'departments' | 'response';
+export type FisTab = 'gfsm' | 'overview' | 'forecast' | 'urban' | 'river' | 'cameras' | 'departments' | 'response';
 export const TABS: [FisTab, string][] = [
-  ['overview', 'Overview'], ['forecast', 'Rainfall Forecast'], ['urban', 'Urban Flooding'], ['river', 'Riverine Flooding'],
+  ['overview', 'Overview'], ['gfsm', 'Susceptibility'], ['forecast', 'Rainfall Forecast'], ['urban', 'Urban Flooding'], ['river', 'Riverine Flooding'],
   ['cameras', 'Cameras'], ['departments', 'Departments'], ['response', 'Response'],
 ];
 

@@ -41,3 +41,31 @@ tile on each side. No turn restrictions, road inspections or vehicle clearances
 are available. Nearby cameras are ranked by distance, without a sightline test.
 Synthetic views and preview rain cannot establish passability. Use authorized
 feeds and field confirmation before any operational assessment. No dispatch is sent.
+
+## Susceptibility baseline
+
+The Susceptibility tab consumes the published EI-5 predictions from
+[M. Waleed (2026), GFSM v1](https://doi.org/10.5281/zenodo.20568218)
+under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+See [Waleed et al., Scientific Data](https://doi.org/10.1038/s41597-026-08338-1).
+The authors used XGBoost and nine environmental predictors with Aqueduct
+baseline five-year modelled flood labels. No model is retrained in the portal.
+
+To reproduce the Pages layer from the project root with Python 3.11 or newer,
+run `python -m pip install rasterio pillow numpy`, then
+`python scripts/preprocessing/build_gfsm.py`. The regional archive is temporary.
+The build checks its published MD5, reads georeferencing from the TIFFs and
+reprojects classes by nearest neighbour to a 30 projected metre Web Mercator
+grid, clipping to the project district boundary. The output PNG and metadata
+are in public/data/gfsm. CI caches them by input and script content. A local
+build without these assets explicitly reports an unavailable layer.
+
+The percentages count classified display cell centres in the district and in
+the first demo alert rectangle, which includes areas around the campus.
+They are neither surveyed area estimates nor event probabilities. Zero is
+masked and excluded. Classes 1 through 5 represent consecutive 0.2-wide
+susceptibility intervals. No continuous scores are reconstructed. Use the
+map to select sites for inspection. The storm solver, camera depths and
+routing checks never substitute these classes for measurements. Before
+operational use, evaluate against independent local flood outlines, surveyed
+depths and road inspections across held-out events and neighbourhoods.

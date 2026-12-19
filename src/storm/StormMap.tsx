@@ -51,7 +51,7 @@ const H_EXPR = ['*', N_EXPR, STOREY];
 const BAND_IDS: string[] = [];
 for (let k = 0; k < MAX_BANDS; k++) BAND_IDS.push(`bwall-${k}`, `bwin-${k}`);
 BAND_IDS.push('bupper', 'btop');
-const ORDER = ['bg', 'base', 'sat', 'hill', 'greens', 'parks', 'roads-case', 'roads-line', 'roads-centre', 'roads-edge-l', 'roads-edge-r', 'buildings-flat', 'natwater-fill', 'natwater-line', 'water', 'place-labels', 'outside-mask', 'roads-q', 'traffic', 'bridge-piers', 'bridge-deck', 'bridge-top', 'bridge-rail', 'trees', 'tree-trunks', 'buildings', ...BAND_IDS, 'roofs', 'roof-extras', 'agents', 'mly-seq', 'mly-img', 'user-fill', 'user-line', 'user-vertex', 'user-pond', 'user-pond-label', 'district-glow', 'district-halo', 'district-line', 'response-lines', 'response-points'];
+const ORDER = ['bg', 'base', 'sat', 'hill', 'greens', 'parks', 'roads-case', 'roads-line', 'roads-centre', 'roads-edge-l', 'roads-edge-r', 'buildings-flat', 'natwater-fill', 'natwater-line', 'water', 'gfsm', 'place-labels', 'outside-mask', 'roads-q', 'traffic', 'bridge-piers', 'bridge-deck', 'bridge-top', 'bridge-rail', 'trees', 'tree-trunks', 'buildings', ...BAND_IDS, 'roofs', 'roof-extras', 'agents', 'mly-seq', 'mly-img', 'user-fill', 'user-line', 'user-vertex', 'user-pond', 'user-pond-label', 'district-glow', 'district-halo', 'district-line', 'response-lines', 'response-points'];
 const PATTERN_ZOOMS = [15, 16, 17, 18, 19, 20];
 
 /** pier + glass stripes, one image per wall colour and zoom, sized so a window is ~3.6 m apart on the ground */

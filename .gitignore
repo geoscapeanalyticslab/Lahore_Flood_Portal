@@ -16,3 +16,6 @@ scripts/citysim/cache/
 
 # traffic road network: built in CI from data-raw (scripts/preprocessing/build_traffic.py)
 public/data/traffic/
+
+# Published GFSM raster clipped and cached in CI
+public/data/gfsm/
