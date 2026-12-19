@@ -19,7 +19,7 @@ import type { LayerConfig } from '../lib/types';
 import CompareTab, { type CompareState } from './CompareTab';
 import RoadmapSection from './RoadmapSection';
 import DepthCard, { type DepthInfo, type PlaceKind } from './DepthCard';
-import { hotspotDepth, planScenario, useFisData, useScenarioClock, ZONE_COLORS } from '../fis/data';
+import { km, hotspotDepth, planScenario, useFisData, useScenarioClock, ZONE_COLORS } from '../fis/data';
 import FisLayers, { type LayerKey, type Selection } from '../fis/FisLayers';
 import Legend from '../fis/Legend';
 import CameraPanel from '../fis/CameraPanel';
@@ -32,9 +32,9 @@ function tabLayers(tab: FisTab): Record<LayerKey, boolean> {
   const on: Record<FisTab, LayerKey[]> = {
     overview: ['forecast', 'hotspots', 'cameras', 'incidents'],
     forecast: ['forecast'],
-    urban: ['hotspots', 'wasa'],
-    river: ['zones', 'shelters'],
-    cameras: ['cameras', 'hotspots'],
+    urban: ['hotspots', 'wasa', 'cameras'],
+    river: ['zones', 'shelters', 'cameras'],
+    cameras: ['cameras'],
     departments: ['rescue', 'wasa', 'shelters', 'incidents'],
     response: ['ucs', 'hotspots', 'rescue', 'wasa', 'shelters'],
   };
@@ -493,6 +493,7 @@ export default function StormView() {
     const el = document.querySelector('.fis-breach');
     if (!el) return;
     const open = (test.status === 'running' || test.status === 'done') && test.minute < test.hours * 60;
+    if (el.innerHTML && el.classList.contains('is-open') === open) return;
     el.classList.toggle('is-open', open);
     el.innerHTML = open ? '<span class="b-ring"></span><span class="b-ring b2"></span><span class="b-core"></span><span class="b-label">BANK BROKEN</span>' : '<span class="b-core idle"></span><span class="b-label">Breach</span>';
   }, [test.status, test.minute, test.hours, test.breach]);
@@ -601,7 +602,10 @@ export default function StormView() {
       }
     };
     const p = find();
-    if (p) flyTo(p.lon, p.lat, s.kind === 'uc' ? 13.6 : 15.2);
+    if (s.kind === 'camera' && window.innerWidth < 1024) {
+      document.querySelector('.fis-grid > div')?.scrollIntoView({block:'start'});
+    }
+    if (p) flyTo(p.lon, p.lat, s.kind === 'uc' ? 13.6 : s.kind === 'camera' ? 16.4 : 15.2);
     // make sure the clicked kind is visible on the map
     const LAY: Partial<Record<NonNullable<Selection>['kind'], LayerKey>> = { hotspot: 'hotspots', pmd: 'forecast', wasa: 'wasa', rescue: 'rescue', shelter: 'shelters', camera: 'cameras', incident: 'incidents', uc: 'ucs', zone: 'zones' };
     const lk = LAY[s.kind];
@@ -609,6 +613,7 @@ export default function StormView() {
   }, [fis, flyTo]);
 
   const goTab = (k: FisTab) => {
+    setSelected(null);
     setFisTab(k);
     setFisShow((v) => ({ ...tabLayers(k), traffic: v.traffic, natural: v.natural }));
     if (k === 'river') { setFloodType('river'); setCamera({ center: [74.29, 31.585], zoom: 11.6, pitch: 45, bearing: 0 }); }
@@ -644,6 +649,7 @@ export default function StormView() {
   const urbanLike = fisTab === 'urban' || fisTab === 'river';
   const showTime = urbanLike && !!storm && !testLive;
   const selCam = selected?.kind === 'camera' && fis ? fis.demo.cameras.find((c) => c.id === selected.id) ?? null : null;
+  const closeCamera = useCallback(() => setSelected(null), []);
   const camHot = selCam && fis ? fis.demo.hotspots.find((h) => h.id === selCam.hotspot) ?? null : null;
   const ctx = fis && plan ? { d: fis, plan, t: scnClock.t, select, selected } : null;
 
@@ -868,11 +874,16 @@ export default function StormView() {
 
         {/* ---------- right: situation ---------- */}
         <aside className="fis-panel">
-          {ctx && <Card title="Key figures"><Kpis {...ctx} /></Card>}
           {selCam && ctx && (
-            <CameraPanel cam={selCam} depth={camHot ? hotspotDepth(camHot, plan, scnClock.t) : null} raining={!!plan && scnClock.t >= 15 && scnClock.t < plan.hours * 60}
-              ucName={fis?.ucs.features.find((f) => f.properties.id === selCam.uc)?.properties.name} onClose={() => setSelected(null)} />
+            <CameraPanel key={selCam.id} cam={selCam}
+              source={urbanLike ? testLive ? 'Local test' : 'Model grid' : 'Hotspot'}
+              depth={urbanLike ? testLive ? test.depthAt(selCam.lon, selCam.lat) : depthAt(selCam.lon, selCam.lat)?.d ?? null
+                : camHot ? hotspotDepth(camHot, plan, scnClock.t) : null}
+              raining={urbanLike ? testLive ? test.raining : rainNow > 0
+                : !!plan && km(selCam, plan.hot) <= plan.radiusKm && scnClock.t >= 15 && scnClock.t < plan.hours * 60}
+              ucName={fis?.ucs.features.find((f) => f.properties.id === selCam.uc)?.properties.name} onClose={closeCamera} />
           )}
+          {ctx && <Card title="Key figures"><Kpis {...ctx} /></Card>}
           {ctx && selected && selected.kind !== 'camera' && <DetailCard {...ctx} onClose={() => setSelected(null)} />}
           {urbanLike && (
             <Card title={`Model now · ${fmtT(tMin)}`}>

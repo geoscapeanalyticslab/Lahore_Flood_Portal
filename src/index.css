@@ -277,3 +277,30 @@ body {
 #details table tbody tr:nth-child(even) { background: rgba(148, 163, 184, .06); }
 #details table tbody tr:hover { background: rgba(45, 212, 191, .12); }
 #details table th { color: #cbd5e1 !important; font-weight: 600 !important; }
+
+.monitor button {
+  padding: 6px 9px; min-height: 32px; border-radius: 6px; font-size: 12px;
+  color: #d5e4ed; background: #203b57;
+}
+.monitor button:hover, .monitor button[aria-pressed=true] { background: #115e59; color: white; }
+.monitor-wide, .fis-panel:has(.monitor-wide) .monitor {
+  position: fixed; inset: 50% auto auto 50%; transform: translate(-50%, -50%);
+  z-index: 70; width: min(92vw, 940px); max-height: 94dvh; overflow: auto;
+  box-shadow: 0 0 0 100vmax #030d19b8;
+}
+.fis-tabs { justify-content: safe center; }
+.fis-grid > * { min-width: 0; }
+@media(max-width: 1199px) and (min-width: 1024px) {
+  .fis-grid { grid-template-columns: 29% minmax(0,1fr) 27%; }
+}
+@media(max-width: 1023px) {
+  .fis-header { flex-wrap: wrap; height: auto; padding: 6px 10px; gap: 3px; }
+  .fis-tabs { flex-basis: 100%; justify-content: flex-start; }
+  .fis-grid { grid-template-columns: minmax(0,1fr); }
+  .fis-panel:first-child { max-height: 44dvh; }
+  .monitor:not(.monitor-wide) {
+    position: fixed; bottom: 8px; left: 50%; transform: translateX(-50%); z-index: 55;
+    width: min(96vw,480px); max-height: 65dvh; overflow: auto; box-shadow: 0 4px 36px #0009;
+  }
+}
+@media(min-width: 1800px) { .fis-panel:has(.monitor-wide) { zoom: 1; } }

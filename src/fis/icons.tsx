@@ -12,17 +12,17 @@ function CameraPole({ off, size }: { off?: boolean; size: number }) {
   return (
     <svg width={size * 0.8} height={size * 1.6} viewBox="0 0 32 64" aria-hidden>
       <ellipse cx="16" cy="61.5" rx="7" ry="2" fill="rgba(0,0,0,.28)" />
-      <rect x="14.2" y="14" width="3.6" height="47" rx="1.2" fill="#6b7280" />
+      <rect x="14.2" y="14" width="4.2" height="47" rx="1.2" fill="#6b7280" />
       <rect x="14.2" y="14" width="1.2" height="47" fill="#9ca3af" />
       <rect x="11.5" y="58" width="9" height="3" rx="1" fill="#4b5563" />
       <path d="M16 15 L16 11 L24 11" stroke="#4b5563" strokeWidth="2.4" fill="none" strokeLinecap="round" />
       <g transform="rotate(14 22 11)">
         <rect x="17" y="5" width="13" height="8" rx="2" fill="#f1f5f9" stroke="#334155" strokeWidth="1" />
         <rect x="16" y="4" width="15" height="2.4" rx="1" fill="#cbd5e1" stroke="#334155" strokeWidth=".8" />
-        <circle cx="28.4" cy="9" r="2.4" fill="#0f172a" />
+        <circle cx="28.4" cy="9" r="3.4" fill="#0f172a" />
         <circle cx="28.9" cy="8.5" r=".8" fill="#60a5fa" />
       </g>
-      <circle cx="19.5" cy="11.2" r="1.6" fill={off ? '#94a3b8' : '#22c55e'} stroke="#fff" strokeWidth=".6" />
+      <circle cx="12" cy="9" r="3.8" fill={off ? '#94a3b8' : '#22c55e'} stroke="#fff" strokeWidth=".6" />
     </svg>
   );
 }

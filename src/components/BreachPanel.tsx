@@ -16,7 +16,7 @@ export default function BreachPanel({ test }: { test: RainTest }) {
   return (
     <div className="mt-3 rounded-md border border-slate-200 p-2 text-[11px]">
       <p className="text-[12px] font-semibold text-slate-900">What if the bank breaks?</p>
-      <p className="mt-0.5 leading-snug text-slate-500">Draw a rectangle on the Ravi bank where it breaks, set the river flow, and watch the water pour out and spread. When it is done the dangerous zones show. Runs in your browser.</p>
+      <p className="mt-0.5 leading-snug text-slate-500">Draw a rectangle on the Ravi bank where it breaks, set the river flow, and watch the water pour out and spread. Play to replay the flow. Select Dangerous zones for peak hazard.</p>
 
       <div className="mt-2 flex flex-wrap gap-1.5">
         <button type="button" disabled={busy} onClick={test.startPicking}
@@ -59,11 +59,11 @@ export default function BreachPanel({ test }: { test: RainTest }) {
       {s && (on && (test.status === 'running' || done)) && (
         <div className="mt-2 space-y-1.5">
           <div className="flex items-center gap-2">
-            <button type="button" disabled={!done} onClick={() => test.setPlaying(!test.playing)} className="rounded-md bg-amber-600 px-2 py-0.5 text-white disabled:opacity-40">
+            <button type="button" disabled={!done} aria-label="Play or pause breach" onClick={() => { test.setDanger(false); test.setPlaying(!test.playing); }} className="rounded-md bg-amber-600 px-2 py-0.5 text-white disabled:opacity-40">
               {test.playing ? '❚❚' : '▶'}
             </button>
             <input type="range" min={0} max={test.lastMin} step={1} value={Math.round(test.minute)} disabled={!done}
-              onChange={(e) => { test.setPlaying(false); test.setMinute(Number(e.target.value)); }} aria-label="Time since the breach" className="min-w-0 flex-1 accent-amber-600" />
+              onChange={(e) => { test.setDanger(false); test.setPlaying(false); test.setMinute(Number(e.target.value)); }} aria-label="Time since the breach" className="min-w-0 flex-1 accent-amber-600" />
             <span className="font-mono tabular-nums">T+{label(test.minute)}</span>
           </div>
           <div className="flex items-center gap-1 text-[10px]">
@@ -77,7 +77,7 @@ export default function BreachPanel({ test }: { test: RainTest }) {
             <div>
               <div className="flex gap-1">
                 <button type="button" onClick={() => test.setDanger(false)} className={`flex-1 rounded-md border px-2 py-1 ${!test.danger ? 'border-amber-500 bg-amber-50 text-amber-900' : 'border-slate-300 text-slate-600'}`}>Water</button>
-                <button type="button" onClick={() => test.setDanger(true)} className={`flex-1 rounded-md border px-2 py-1 ${test.danger ? 'border-rose-500 bg-rose-50 text-rose-800' : 'border-slate-300 text-slate-600'}`}>⚠ Dangerous zones</button>
+                <button type="button" onClick={() => { test.setPlaying(false); test.setDanger(true); }} className={`flex-1 rounded-md border px-2 py-1 ${test.danger ? 'border-rose-500 bg-rose-50 text-rose-800' : 'border-slate-300 text-slate-600'}`}>⚠ Dangerous zones</button>
               </div>
               {test.danger && (
                 <div className="mt-1.5 space-y-0.5">

@@ -18,6 +18,8 @@ export type WorkerMessage =
       depth: Uint16Array;
       /** flow speed, cm/s, capped at 255 */
       speed: Uint8Array;
+      /** Breach only. One turn = 256 steps, clockwise from grid east. */
+      heading?: Uint8Array;
       stats: SimStats;
       progress: number;
     }
@@ -43,17 +45,19 @@ ctx.onmessage = (e: MessageEvent<WorkerRequest>) => {
     const snap = () => {
       const depth = new Uint16Array(n);
       const speed = new Uint8Array(n);
+      const heading = input.inflow ? new Uint8Array(n) : undefined;
       for (let k = 0; k < n; k++) {
         const cm = Math.min(65535, Math.round(sim.h[k] * 100));
         depth[k] = cm;
         if (cm > peak[k]) peak[k] = cm;
         if (cm >= 1) {
           const [u, v] = sim.velocity(k);
+          if (heading) heading[k] = Math.round(Math.atan2(v, u) * 128 / Math.PI);
           speed[k] = Math.min(255, Math.round(Math.hypot(u, v) * 100));
         }
       }
-      const msg: WorkerMessage = { kind: 'snapshot', t: sim.t, depth, speed, stats: sim.stats(), progress: sim.t / input.totalSeconds };
-      ctx.postMessage(msg, [depth.buffer, speed.buffer]);
+      const msg: WorkerMessage = { kind: 'snapshot', t: sim.t, depth, speed, heading, stats: sim.stats(), progress: sim.t / input.totalSeconds };
+      ctx.postMessage(msg, [depth.buffer, speed.buffer, ...(heading ? [heading.buffer] : [])]);
     };
 
     snap();

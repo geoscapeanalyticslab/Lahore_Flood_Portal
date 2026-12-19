@@ -14,6 +14,7 @@ interface Snapshot {
   t: number;
   depth: Uint16Array;
   speed: Uint8Array;
+  heading?: Uint8Array;
   stats: SimStats;
 }
 
@@ -299,7 +300,7 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     return { cls, areaKm2: area };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status, domain, nSnaps]);
-  useEffect(() => { if (hazard && mode === 'breach') setDanger(true); }, [hazard, mode]);
+
 
   /* ---- drawing the water for a moment ---- */
   const draw = useCallback(
@@ -323,6 +324,7 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
       if (danger && hazard) {
         for (let k = 0; k < n; k++) {
           const h = hazard.cls[k];
+          out[k] = A.depth[k] + (B.depth[k] - A.depth[k]) * f;
           if (!h) continue;
           const o = k * 4, c = HAZ_RGB[h - 1];
           px[o] = c[0]; px[o + 1] = c[1]; px[o + 2] = c[2]; px[o + 3] = 215;
@@ -342,6 +344,22 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
         px[o + 1] = colours[c + 1] + (LIGHT[1] - colours[c + 1]) * mix;
         px[o + 2] = colours[c + 2] + (LIGHT[2] - colours[c + 2]) * mix;
         px[o + 3] = colours[c + 3];
+        // Small moving highlights follow the solver velocity. Keep the depth
+        // ramp and the edge of inundation intact, including on a time seek.
+        if (A.heading && B.heading && sp > 6 && d >= 2) {
+          const x = k % domain.nx, y = Math.floor(k / domain.nx);
+          const a = A.heading[k] * Math.PI / 128, b = B.heading[k] * Math.PI / 128;
+          const u = (1-f)*A.speed[k]*Math.cos(a) + f*B.speed[k]*Math.cos(b);
+          const v = (1-f)*A.speed[k]*Math.sin(a) + f*B.speed[k]*Math.sin(b);
+          const speed = Math.hypot(u,v);
+          if (speed > 6) {
+            const along = (x*u + y*v) / speed;
+            const across = (y*u - x*v) / speed;
+            const crest = Math.max(0, Math.cos(1.45*along - min*.38 + Math.sin(across*.83)));
+            const foam = Math.min(.43, speed / 220) * crest ** 6;
+            for (let j=0;j<3;j++) px[o+j] += (255-px[o+j])*foam;
+          }
+        }
       }
       c2.putImageData(img, 0, 0);
     },
@@ -371,6 +389,7 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     if (preview) {
       worker.current?.terminate();
       snaps.current = [];
+      setDanger(false);
       setNSnaps(0);
       setPonds([]);
       setError(null);
@@ -473,10 +492,10 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
         const m = ev.data;
         if (runId.current !== id) { w.terminate(); resolve(false); return; }
         if (m.kind === 'snapshot' && !preview) {
-          local.push({ t: m.t, depth: m.depth, speed: m.speed, stats: m.stats });
+          local.push({ t: m.t, depth: m.depth, speed: m.speed, heading: m.heading, stats: m.stats });
           setRefining(m.progress);
         } else if (m.kind === 'snapshot') {
-          snaps.current.push({ t: m.t, depth: m.depth, speed: m.speed, stats: m.stats });
+          snaps.current.push({ t: m.t, depth: m.depth, speed: m.speed, heading: m.heading, stats: m.stats });
           const count = snaps.current.length;
           setNSnaps(count);
           setProgress(m.progress);
@@ -567,6 +586,7 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     let ui = 0;
     if (minuteRef.current >= lastMin) minuteRef.current = 0;
     const tick = (now: number) => {
+      if (now - last < 32) { raf = requestAnimationFrame(tick); return; }
       const dt = (now - last) / 1000;
       last = now;
       let m = minuteRef.current + (dt * lastMin) / loopSeconds;

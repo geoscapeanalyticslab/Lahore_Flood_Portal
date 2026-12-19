@@ -103,7 +103,7 @@ export function OverviewPanel(props: Ctx & { go: (t: FisTab) => void; run: () =>
     ['forecast', 'Rainfall forecast', 'PMD rain by place for the next hours', '🌧'],
     ['urban', 'Urban flooding', 'Where rain water collects in the city', '🏙'],
     ['river', 'Riverine flooding', 'Ravi risk zones, floods and bank breaks', '🌊'],
-    ['cameras', 'Cameras', 'Live view of flood-prone spots', '📹'],
+    ['cameras', 'Cameras', 'Simulated roadside views', '📹'],
     ['departments', 'Departments', 'PMD, Rescue 1122, WASA, Union Councils', '🏛'],
     ['response', 'Response', 'Who goes where, and the status', '🚨'],
   ];
@@ -177,7 +177,7 @@ export function CamerasPanel(props: Ctx) {
   const list = d.demo.cameras.filter((c) => f === 'all' || c.kind === f);
   return (
     <Card title={`Cameras (${d.demo.cameras.filter((c) => c.status === 'Online').length} online)`} right={<div className="fis-seg">{(['all', 'urban', 'river'] as const).map((k) => <button key={k} aria-pressed={f === k} onClick={() => setF(k)}>{k === 'all' ? 'All' : k === 'urban' ? 'City' : 'River'}</button>)}</div>}>
-      <p className="mb-1.5 text-[11px] text-slate-500">Pole-mounted cameras at flood-prone spots. Click one to open its feed. Feeds are <b>Demo Feed</b> until a stream URL is added.</p>
+      <p className="mb-1.5 text-[11px] text-slate-500">Demo Feed · Choose a location to pan, zoom or preview rain.</p>
       <div className="space-y-0.5">
         {list.map((c) => {
           const h = d.demo.hotspots.find((x) => x.id === c.hotspot);

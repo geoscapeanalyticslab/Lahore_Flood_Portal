@@ -124,3 +124,54 @@ json.dump({"z": Z, "tiles": sorted(f"{x}_{y}" for x, y in tiles), "edges": n_edg
            "note": "For the illustrative traffic layer only. Not real or live traffic."},
           open(os.path.join(ROOT, "public/data/traffic/index.json"), "w"))
 print("ways", len(ways), "edges", n_edges, "tiles", len(tiles), "MB", round(total / 1e6, 1))
+
+# Extra demo views on approaches to flood hotspots. Only publish positions
+# supported by an above-ground road in the same OSM extract as the map.
+def add_approaches():
+    path = os.path.join(ROOT, "public/data/fis/demo.json")
+    with open(path) as source:
+        demo = json.load(source)
+    for number, spot in enumerate(["HS-01", "HS-05", "HS-12", "HS-14"], 21):
+        camera_id = f"CAM-{number}"
+        if any(c["id"] == camera_id for c in demo["cameras"]):
+            continue
+        h = next(h for h in demo["hotspots"] if h["id"] == spot)
+        kx, ky = 111320 * math.cos(math.radians(h["lat"])), 111320
+        tx = int((h["lon"] + 180) / 360 * 2**Z)
+        ty = int((1 - math.asinh(math.tan(math.radians(h["lat"]))) / math.pi) / 2 * 2**Z)
+        best = None
+        for i in range(tx-1, tx+2):
+            for j in range(ty-1, ty+2):
+                for edge in tiles.get((i, j), []):
+                    if edge[6] or edge[8] or edge[4] > 5:
+                        continue
+                    x, y = edge[:2]
+                    steps = edge[9]
+                    points = [(x, y)]
+                    for dx, dy in zip(steps[::2], steps[1::2]):
+                        x, y = x+dx, y+dy
+                        points.append((x, y))
+                    points.append(edge[2:4])
+                    for (a, b), (c, d) in zip(points, points[1:]):
+                        u, v = (c-a)*kx, (d-b)*ky
+                        length = math.hypot(u, v)
+                        if length < 5e6:
+                            continue
+                        lon = (a+c)/2e6 - 7*v/length/kx
+                        lat = (b+d)/2e6 + 7*u/length/ky
+                        distance = math.hypot((lon-h["lon"])*kx, (lat-h["lat"])*ky)
+                        if not 160 < distance < 350:
+                            continue
+                        score = (edge[4], abs(distance-220), lon, lat)
+                        if best is None or score < best:
+                            best = score
+        if best:
+            _, _, lon, lat = best
+            demo["cameras"].append(dict(id=camera_id, name=h["name"]+" approach",
+                hotspot=spot, uc=h["uc"], lon=round(lon, 6), lat=round(lat, 6),
+                status="Online", stream_url="", kind="urban", roadside=True))
+    print("Roadside demo cameras:", len(demo["cameras"]))
+    with open(path, "w") as out:
+        json.dump(demo, out, separators=(",", ":"))
+
+add_approaches()

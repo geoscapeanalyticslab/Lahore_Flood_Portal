@@ -139,7 +139,7 @@ export default function FisLayers({ map, data, show, plan, t, selected, onSelect
     for (const s of d.wasa) out.push({ key: `w-${s.id}`, layer: 'wasa', kind: 'wasa', id: s.id, lon: s.lon, lat: s.lat, anchor: 'center', title: s.name, html: ic('wasa', 22) });
     for (const s of d.shelters) out.push({ key: `s-${s.id}`, layer: 'shelters', kind: 'shelter', id: s.id, lon: s.lon, lat: s.lat, anchor: 'center', title: s.name, html: ic('shelter', 22) });
     for (const s of d.incidents) out.push({ key: `i-${s.id}`, layer: 'incidents', kind: 'incident', id: s.id, lon: s.lon - 0.0022, lat: s.lat + 0.0016, anchor: 'center', title: s.type, html: ic('incident', 20) });
-    for (const c of d.cameras) out.push({ key: `c-${c.id}`, layer: 'cameras', kind: 'camera', id: c.id, lon: c.lon, lat: c.lat, anchor: 'bottom', title: `${c.name} (${c.status})`, html: ic(c.status === 'Online' ? 'camera' : 'camera-off', 26) });
+    for (const c of d.cameras) out.push({ key: `c-${c.id}`, layer: 'cameras', kind: 'camera', id: c.id, lon: c.lon, lat: c.lat, anchor: 'bottom', title: `${c.name} (${c.status})`, html: ic(c.status === 'Online' ? 'camera' : 'camera-off', 34) });
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, depthKey, forecastHours]);

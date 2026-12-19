@@ -115,9 +115,9 @@ export function useScenarioClock() {
   const tRef = useRef(-1);
   useEffect(() => {
     if (!running) return;
-    let raf = 0, last = performance.now();
+    let raf = 0, last: number | undefined;
     const tick = (now: number) => {
-      tRef.current = Math.min(180, tRef.current + ((now - last) / 1000) * rate);
+      tRef.current = Math.min(180, tRef.current + ((now - (last ?? now)) / 1000) * rate);
       last = now;
       setT(tRef.current);
       if (tRef.current >= 180) { setRunning(false); return; }
