@@ -19,7 +19,7 @@ const active = (t: number) => t >= 0;
 export function Card({ title, children, right, className = '' }: { title?: React.ReactNode; children: React.ReactNode; right?: React.ReactNode; className?: string }) {
   return (
     <section className={`fis-card ${className}`}>
-      {title && <div className="flex items-center justify-between px-3 pt-2.5"><h3 className="text-[12px] font-semibold uppercase tracking-wide text-slate-500">{title}</h3>{right}</div>}
+      {title && <div className="flex flex-wrap items-center justify-between gap-1 px-3 pt-2.5"><h3 className="text-[12px] font-semibold uppercase tracking-wide text-slate-500">{title}</h3>{right}</div>}
       <div className="px-3 pb-3 pt-2">{children}</div>
     </section>
   );

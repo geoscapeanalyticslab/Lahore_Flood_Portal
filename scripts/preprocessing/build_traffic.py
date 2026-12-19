@@ -131,11 +131,19 @@ def add_approaches():
     path = os.path.join(ROOT, "public/data/fis/demo.json")
     with open(path) as source:
         demo = json.load(source)
-    for number, spot in enumerate(["HS-01", "HS-05", "HS-12", "HS-14"], 21):
+    for number, spot in enumerate(["HS-01", "HS-05", "HS-12", "HS-14", "PU-east", "PU-west"], 21):
         camera_id = f"CAM-{number}"
         if any(c["id"] == camera_id for c in demo["cameras"]):
             continue
-        h = next(h for h in demo["hotspots"] if h["id"] == spot)
+        if spot.startswith("PU-"):
+            # Demo approaches within the forecast footprint. Read depth from the
+            # active grid only. Never borrow readings from a different hotspot.
+            east = spot == "PU-east"
+            h = dict(name="Punjab University " + ("east" if east else "west"),
+                     lon=74.30627 if east else 74.294, lat=31.50118 if east else 31.494, uc=None)
+            spot = None
+        else:
+            h = next(h for h in demo["hotspots"] if h["id"] == spot)
         kx, ky = 111320 * math.cos(math.radians(h["lat"])), 111320
         tx = int((h["lon"] + 180) / 360 * 2**Z)
         ty = int((1 - math.asinh(math.tan(math.radians(h["lat"]))) / math.pi) / 2 * 2**Z)

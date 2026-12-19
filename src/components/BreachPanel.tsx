@@ -25,7 +25,13 @@ export default function BreachPanel({ test }: { test: RainTest }) {
         </button>
         {on && test.breach && <button type="button" disabled={busy} onClick={test.clear} className="rounded-full border border-slate-300 px-2.5 py-1 text-slate-600 hover:bg-slate-50">Clear</button>}
       </div>
-      {test.picking && <p className="mt-1.5 rounded bg-amber-50 p-1.5 text-amber-900">{test.rectStart ? 'Now click the opposite corner of the breach.' : 'Zoom in on the Ravi bank, then click one corner of the breach, then the opposite corner. The side of the river you draw on is the side that floods.'}</p>}
+      {test.picking && <p className="mt-1.5 rounded bg-amber-50 p-1.5 text-amber-900">{test.rectStart ? 'Now click the opposite corner of the breach.' : 'Zoom in on the Ravi bank, then click one corner of the breach, then the opposite corner. Start on the bank that should flood.'}</p>}
+      {on && <label className="my-2 flex flex-wrap items-center gap-2">Looking downstream
+        <select className="rounded border p-1" disabled={busy || done} value={test.bank} onChange={e=>test.setBank(e.target.value as typeof test.bank)}>
+          <option value="auto">First corner</option><option value="left">Left bank</option><option value="right">Right bank</option>
+        </select>
+      </label>}
+      {on && test.outlet && <p className="text-teal-300">{test.outlet.side} bank · inlet {test.outlet.offset} m from centre, on the mapped shore</p>}
       {on && test.breachRect && <p className="mt-1.5 text-slate-600">Breach about {nf(Math.max(Math.abs(test.breachRect[1][0] - test.breachRect[0][0]) * 111320 * Math.cos((31.5 * Math.PI) / 180), Math.abs(test.breachRect[1][1] - test.breachRect[0][1]) * 111320), 0)} m long.</p>}
       {on && test.breach && <p className="mt-1.5 text-slate-600">Centre {test.breach[1].toFixed(4)}, {test.breach[0].toFixed(4)} · model area {test.check.plan ? `${nf((test.check.plan.nx * test.check.plan.dx) / 1000, 0)} × ${nf((test.check.plan.ny * test.check.plan.dx) / 1000, 0)} km on GEM-15 terrain, ${nf(test.check.plan.dx, 0)} m cells` : 'around it'}. Water leaves the river on this side only.</p>}
       {on && test.check.message && <p className="mt-1.5 rounded border border-amber-300 bg-amber-50 p-1.5 text-amber-900">{test.check.message}</p>}
@@ -66,12 +72,12 @@ export default function BreachPanel({ test }: { test: RainTest }) {
               onChange={(e) => { test.setDanger(false); test.setPlaying(false); test.setMinute(Number(e.target.value)); }} aria-label="Time since the breach" className="min-w-0 flex-1 accent-amber-600" />
             <span className="font-mono tabular-nums">T+{label(test.minute)}</span>
           </div>
-          <div className="flex items-center gap-1 text-[10px]">
+          <div className="flex flex-wrap items-center gap-1 text-[10px]">
             <span className="text-slate-500">Playback</span>
             {([['Slow', 120], ['Normal', 60], ['Fast', 25]] as const).map(([l, v]) => (
               <button key={l} type="button" onClick={() => test.setLoopSeconds(v)} className={`rounded-full border px-2 py-0.5 ${test.loopSeconds === v ? 'border-amber-500 bg-amber-50 text-amber-900' : 'border-slate-300 text-slate-600'}`}>{l}</button>
             ))}
-            <span className="ml-1 text-slate-500">· zoom in on the light-blue edge to watch the water move</span>
+            <span className="w-full text-slate-500">Zoom in to follow the moving water.</span>
           </div>
           {done && test.hazard && (
             <div>
@@ -90,7 +96,7 @@ export default function BreachPanel({ test }: { test: RainTest }) {
             </div>
           )}
           <p className={`rounded px-1.5 py-0.5 ${openNow ? 'bg-amber-50 text-amber-900' : 'bg-slate-100 text-slate-600'}`}>{openNow ? 'Breach open — water pouring out' : 'Breach closed — water still spreading'}</p>
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="grid grid-cols-2 gap-1.5">
             {[
               ['Flood extent ≥ 3 cm', `${nf(s.wet3, 2)} km²`],
               ['Out of the river', `${nf(s.inflow / 1e6, 2)} M m³`],

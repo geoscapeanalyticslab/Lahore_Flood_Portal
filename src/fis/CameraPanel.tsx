@@ -29,7 +29,7 @@ function DemoFeed({cam,depth,raining}: Pick<Props,'cam'|'depth'|'raining'>) {
       last=now; time+=dt;
       const s=settings.current;
       if(s.sweep) angle+=dt*.36;
-      render(time,dt,s.preview?.18:s.depth??0,s.preview||s.raining,.205+.19*Math.sin(angle),s.zoom);
+      render(time,dt,s.preview ? .18 : s.depth ?? 0,s.preview||s.raining,.205+.19*Math.sin(angle),s.zoom);
     };
     const observer=new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;});
     observer.observe(cv);
@@ -65,8 +65,11 @@ export default function CameraPanel({cam,depth,raining,source,ucName,onClose}:Pr
     return ()=>window.removeEventListener('keydown',key);
   },[wide,onClose]);
   return <section ref={root} className={'fis-card monitor p-3'+(wide?' monitor-wide':'')} aria-label="Roadside camera">
-    <div className="mb-2 flex items-center gap-1">
+    <div className="mb-2 flex flex-wrap items-center gap-1">
       <strong className="flex-1 text-sm">{cam.name}</strong>
+      <button onClick={()=>{if(document.fullscreenElement) void document.exitFullscreen();
+        else if(root.current?.requestFullscreen) void root.current.requestFullscreen().catch(()=>setWide(true));
+        else setWide(true);}} aria-label="Full screen" title="Full screen">⛶</button>
       <button onClick={()=>setWide(!wide)}>{wide?'Restore':'Expand'}</button>
       <button onClick={onClose} aria-label="Close camera">✕</button>
     </div>
@@ -79,7 +82,7 @@ export default function CameraPanel({cam,depth,raining,source,ucName,onClose}:Pr
       <span>{source} · demo depth</span>
       <strong className="text-base text-cyan-200">{depth==null?'Unavailable':Math.round(depth*100)+' cm'}</strong>
     </div>
-    <p className="text-xs text-slate-300">{ucName || cam.uc} · {cam.lat.toFixed(5)}, {cam.lon.toFixed(5)}</p>
-    <p className="mt-2 text-[11px] text-slate-400">{url?'External feed. ':'Illustrative scene. '}Depth is simulated. For training only.</p>
+    <p className="text-xs text-slate-300">{ucName || cam.uc || cam.id} · {cam.lat.toFixed(5)}, {cam.lon.toFixed(5)}</p>
+    <p className="mt-2 text-[11px] text-slate-400">{url?'External feed. ':'Illustrative scene. Cannot verify road access. '}Depth is simulated. For training only.</p>
   </section>;
 }

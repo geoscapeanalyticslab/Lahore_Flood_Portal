@@ -304,3 +304,43 @@ body {
   }
 }
 @media(min-width: 1800px) { .fis-panel:has(.monitor-wide) { zoom: 1; } }
+
+.route-btn {
+  background:#213e5d; color:#e0f2fe; border:1px solid #41607d; font-size:12px;
+  padding:5px 8px; border-radius:7px; overflow-wrap:anywhere; min-height:30px;
+}
+.route-btn:hover,.route-btn[aria-pressed=true] {background:#12645f; color:white}
+.forecast-input { display:block; color-scheme:dark; min-width:0; width:100%; margin-top:4px; border-radius:5px; padding:6px 2px; border:1px solid #41607d }
+.fis-panel label,.fis-kpi,.fis-card,.fis-row,.fis-panel input { min-width:0 }
+.fis-panel .fis-card,.fis-panel .fis-kpi {overflow-wrap:anywhere}
+.fis-panel .fis-seg { flex-wrap:wrap;max-width:100% }
+.fis-panel input[type=range] {max-width:100%}
+.fis-panel .fis-row .truncate {white-space:normal;text-align:left}
+.fis-grid .fis-bar { flex-wrap:wrap;min-width:0;row-gap:6px }
+.fis-grid .fis-bar [role=group] { flex-wrap:wrap }
+.fis-grid .fis-legend {max-width:calc(100% - 24px);max-height:65%;overflow:auto}
+.fis-grid .depth-popup {color:#142740}
+.fis-panel .monitor:fullscreen { position:fixed; inset:0; width:100%; height:100%;max-height:none; transform:none; background:#091628; overflow:auto; zoom:1 }
+.monitor:fullscreen :is(canvas,video,iframe) {max-height:75dvh;object-fit:contain;margin:auto;width:min(100%,133dvh)}
+.fis-panel:has(.monitor:fullscreen){zoom:1}
+.fis-panel .monitor strong {min-width:68px}
+.fis-landing-left { justify-content:safe center }
+@media(min-width:1024px) and (max-height:800px){
+  .fis-landing-left {padding:16px 34px}
+  .fis-landing-left > *+* {margin-top:12px}
+  .fis-landing-left h1.text-\[44px\] {font-size:38px!important}
+  .fis-landing-card {padding:9px}
+  .fis-landing-left .grid { gap:8px }
+  .fis-landing-right svg { max-height:78vh }
+}
+@media(max-width:520px){
+  .fis-landing-left {padding:20px}
+  .fis-landing-left h1.text-\[44px\] {font-size:36px!important;margin-top:18px}
+  .fis-landing-card {padding:10px}
+  .fis-landing-left .grid { gap:7px }
+  .fis-landing-left .fis-demo,.fis-header .fis-demo { white-space:nowrap; margin-left:0 }
+  .fis-header > div:first-child {gap:6px}
+}
+@media(prefers-reduced-motion:reduce){
+  .fis-app * {animation-duration:.01ms!important;animation-iteration-count:1!important;transition:none!important}
+}

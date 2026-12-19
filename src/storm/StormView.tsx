@@ -1,3 +1,6 @@
+import ForecastRun, {clock as alertClock,footprint,type Alert} from '../fis/ForecastRun';
+import RoutePanel from '../fis/RoutePanel';
+import type {Point} from '../fis/routing';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchJson } from '../lib/data';
 import StormMap, { type Camera, type MapLabel } from './StormMap';
@@ -11,7 +14,7 @@ import { mapillaryToken } from '../config/mapillaryToken';
 import InputsTab from './InputsTab';
 import Raindrops, { type FlowSample } from './Raindrops';
 import Traffic from './Traffic';
-import { loadElevation } from '../sim/grid';
+import { loadElevation, pointInRing } from '../sim/grid';
 import RainTestPanel from '../components/RainTestPanel';
 import { AreaRain } from '../components/WaterOverlays';
 import { useRainTest } from '../sim/useRainTest';
@@ -30,11 +33,11 @@ import { Alerts, CamerasPanel, Card, DepartmentsPanel, DetailCard, ForecastPanel
 function tabLayers(tab: FisTab): Record<LayerKey, boolean> {
   const o = { depth: false, hazard: false, collects: false, natural: true, forecast: false, hotspots: false, rescue: false, wasa: false, shelters: false, cameras: false, incidents: false, ucs: false, zones: false, scenario: true, avoid: true, traffic: false, people: false } as Record<LayerKey, boolean>;
   const on: Record<FisTab, LayerKey[]> = {
-    overview: ['forecast', 'hotspots', 'cameras', 'incidents'],
+    overview: ['forecast', 'hotspots', 'incidents'],
     forecast: ['forecast'],
-    urban: ['hotspots', 'wasa', 'cameras'],
-    river: ['zones', 'shelters', 'cameras'],
-    cameras: ['cameras'],
+    urban: ['hotspots', 'wasa'],
+    river: ['zones', 'shelters'],
+    cameras: [],
     departments: ['rescue', 'wasa', 'shelters', 'incidents'],
     response: ['ucs', 'hotspots', 'rescue', 'wasa', 'shelters'],
   };
@@ -94,6 +97,12 @@ export default function StormView() {
   const [cmp, setCmp] = useState<CompareState>({ a: 'S1', b: 'S2', showMap: false });
   const [diffCanvas, setDiffCanvas] = useState<HTMLCanvasElement | null>(null);
   // default look: plain light map, 3D terrain and buildings, tilted (the 'Realistic' view)
+  const [fisTab, setFisTab] = useState<FisTab>('overview');
+  const [landing, setLanding] = useState(true);
+  const showModel = fisTab === 'urban' || fisTab === 'river';
+  const test = useRainTest(TERRAIN, 'data/boundary/lahore_district.geojson');
+  const testLive = (test.status === 'running' || test.status === 'done') && !!test.domain && !!test.canvas;
+  const cityActive=showModel && !landing && test.status==='idle' && !test.picking && !test.drawing;
   const [chips, setChips] = useState<Record<Chip, boolean>>({ flow: true, hazard: false, natural: true, people: false, satellite: false, ground: true, realistic: true, lightning: true, photos: false, zones: false, depth: true, drops: false, traffic: false });
   const [basemap, setBasemap] = useState<'styled' | 'street' | 'satellite'>('styled');
   // slow device: fewer details and effects (decided at start, and again if the map runs slowly)
@@ -104,6 +113,7 @@ export default function StormView() {
   });
   const [camera, setCamera] = useState<Camera | null>(null);
   const [canvasVersion, setCanvasVersion] = useState(0);
+  const [frameAt,setFrameAt]=useState<string>('');
   const [alertSub, setAlertSub] = useState<'areas' | 'crossings' | 'lead'>('areas');
   const toggle = (c: Chip) => setChips((s) => ({ ...s, [c]: !s[c] }));
   const setFloodType = (t: 'flash' | 'river') => {
@@ -123,14 +133,17 @@ export default function StormView() {
     fetchJson<StormIndex>(`data/storms/index.json?b=${BUILD}`).then(setIndex).catch((e) => setErr(String(e)));
   }, []);
   useEffect(() => {
+    let stale=false;
+    pair.current=null;setFrameAt('');
     setStats(null);
     setAreas(null);
     setTMin(0);
     const s = index?.storms.find((x) => x.id === stormId);
-    if (!s?.has_results) return;
-    fetchJson<StormStats>(`data/storms/${stormId}/stats.json?b=${BUILD}`).then(setStats).catch((e) => setErr(String(e)));
-    fetchJson<AreasFile>(`data/storms/${stormId}/areas.json?b=${BUILD}`).then(setAreas).catch(() => setAreas(null));
-  }, [stormId, index]);
+    if (!s?.has_results || !showModel || landing) return;
+    fetchJson<StormStats>(`data/storms/${stormId}/stats.json?b=${BUILD}`).then(v=>{if(!stale)setStats(v);}).catch((e) => {if(!stale)setErr(String(e));});
+    fetchJson<AreasFile>(`data/storms/${stormId}/areas.json?b=${BUILD}`).then(v=>{if(!stale)setAreas(v);}).catch(() => {});
+    return ()=>{stale=true;};
+  }, [stormId, index,showModel,landing]);
 
   const storm = index?.storms.find((s) => s.id === stormId) ?? null;
   const total = (storm?.sim_hours ?? 6) * 60;
@@ -141,10 +154,11 @@ export default function StormView() {
 
   /* ---- playback clock ---- */
   useEffect(() => {
-    if (!playing) return;
+    if (!playing || !cityActive) return;
     let raf = 0;
     let last = performance.now();
     const tick = (now: number) => {
+      if(now-last<45){raf=requestAnimationFrame(tick);return;}
       const dt = (now - last) / 1000;
       last = now;
       setTMin((t) => {
@@ -156,7 +170,7 @@ export default function StormView() {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing, speed, total]);
+  }, [playing, speed, total,cityActive]);
 
   /* ---- paint the water canvas ---- */
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -167,7 +181,7 @@ export default function StormView() {
   const pair = useRef<{ a: Frame; b: Frame; w: number } | null>(null);
   const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null);
   useEffect(() => {
-    if (!stats) { setCanvas(null); return; }
+    if (!stats || !cityActive) { setCanvas(null); return; }
     const c = document.createElement('canvas');
     c.width = stats.grid.nx;
     c.height = stats.grid.ny;
@@ -176,7 +190,7 @@ export default function StormView() {
     canvasRef.current = c;
     imgRef.current = g.createImageData(c.width, c.height);
     setCanvas(c);
-  }, [stats]);
+  }, [stats,cityActive]);
 
   // scenario comparison map (difference of maximum depth, B − A)
   useEffect(() => {
@@ -207,7 +221,7 @@ export default function StormView() {
   }, [mode, chips.flow]);
 
   useEffect(() => {
-    if (!stats || !canvas) return;
+    if (!cityActive || !stats || !canvas) return;
     let cancelled = false;
     const step = stats.image_minutes ?? 10;
     const last = Math.floor(((stats.frames.length - 1) * stats.frame_minutes) / step);
@@ -217,6 +231,7 @@ export default function StormView() {
     Promise.all([loadFrame(stats.storm.id, fa), loadFrame(stats.storm.id, fb)]).then(([a, b]) => {
       if (cancelled) return;
       pair.current = { a, b, w };
+      if(!playingRef.current)setFrameAt(stats.storm.id+'-'+tMin);
       // while playing, repaint at most ~7 times a second: smooth enough to watch, light on the GPU
       const now = performance.now();
       if (playingRef.current && now - lastDraw.current < 140) return;
@@ -226,13 +241,13 @@ export default function StormView() {
       for (let k = 2; k <= 4; k++) if (fa + k <= last) void loadFrame(stats.storm.id, fa + k).catch(() => {});
     }).catch((e) => setErr(String(e)));
     return () => { cancelled = true; };
-  }, [tMin, stats, canvas, drawNow]);
+  }, [tMin, stats, canvas, drawNow,cityActive,playing]);
 
   // flowing-water shimmer keeps moving even when paused
   // (only when zoomed in enough to see it, and never while the map is being dragged)
   const moving = useRef(false);
   useEffect(() => {
-    if (!chips.flow || lowPower || mode !== 'depth' || !stats || !mapObjRef.current) return;
+    if (!cityActive || !chips.flow || lowPower || mode !== 'depth' || !stats || !mapObjRef.current) return;
     const m = mapObjRef.current;
     const start = () => (moving.current = true);
     const stop = () => (moving.current = false);
@@ -245,7 +260,7 @@ export default function StormView() {
     };
     raf = requestAnimationFrame(tick);
     return () => { cancelAnimationFrame(raf); m.off('movestart', start); m.off('moveend', stop); };
-  }, [chips.flow, lowPower, mode, stats, drawNow]);
+  }, [chips.flow, lowPower, mode, stats, drawNow,cityActive]);
 
   /* ---- water at a point (current time) ---- */
   const depthAt = useCallback((lng: number, lat: number) => {
@@ -266,7 +281,7 @@ export default function StormView() {
   const elev = useRef<Float32Array | null>(null);
   useEffect(() => {
     elev.current = null;
-    if (!stats) return;
+    if (!stats || !cityActive || !chips.drops) return;
     const { z, nx, ny, dx_m, coordinates } = stats.grid;
     const px0 = Math.round(lonToPx(coordinates[0][0], z)), py0 = Math.round(latToPx(coordinates[0][1], z));
     let cancelled = false;
@@ -274,7 +289,7 @@ export default function StormView() {
       .then((e) => { if (!cancelled) elev.current = e; })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [stats]);
+  }, [stats,cityActive,chips.drops]);
 
   /** Water at a point now, and which way it moves: down the slope of the water surface (ground + depth). */
   const sampleFlow = useCallback((lng: number, lat: number): FlowSample | null => {
@@ -312,11 +327,11 @@ export default function StormView() {
   const [pick, setPick] = useState<{ lng: number; lat: number; kind: PlaceKind } | null>(null);
   const peakArr = useRef<{ id: string; a: Uint16Array } | null>(null);
   useEffect(() => {
-    if (!stats) return;
+    if (!stats || !cityActive) return;
     const id = stats.storm.id;
     if (peakArr.current?.id === id) return;
     loadMaxDepth(id).then((a) => { peakArr.current = { id, a }; }).catch(() => {});
-  }, [stats]);
+  }, [stats,cityActive]);
 
   /* ---- illustrative people & vehicles ---- */
   const [mapObj, setMapObjState] = useState<MlMap | null>(null);
@@ -327,7 +342,7 @@ export default function StormView() {
   const depthAtRef = useRef(depthAt);
   depthAtRef.current = depthAt;
   useEffect(() => {
-    if (!mapObj || !chips.people) { setAgents(null); setAgentSum(null); return; }
+    if (!mapObj || !chips.people || !cityActive) { setAgents(null); setAgentSum(null); return; }
     let timer = 0;
     const rebuild = () => {
       window.clearTimeout(timer);
@@ -342,7 +357,7 @@ export default function StormView() {
     mapObj.on('idle', rebuild);
     const iv = window.setInterval(rebuild, 1500); // follow the water as time moves
     return () => { mapObj.off('moveend', rebuild); mapObj.off('idle', rebuild); window.clearInterval(iv); window.clearTimeout(timer); };
-  }, [mapObj, chips.people]);
+  }, [mapObj, chips.people,cityActive]);
 
   /* ---- labels ---- */
   /* ---- slow device check: measured only while the map is idle (not while tiles load),
@@ -376,18 +391,7 @@ export default function StormView() {
     return out;
   }, [fNow, agentSum, chips.people]);
 
-  /* ---- panels leave this much of the screen covered: the map centres in the rest ---- */
-  const bottomRef = useRef<HTMLElement | null>(null);
-  const [bottomH, setBottomH] = useState(220);
-  useEffect(() => {
-    const el = bottomRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => setBottomH(el.offsetHeight + 12));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  // panels no longer sit on the map, so only a small margin is kept
-  const padding = useMemo(() => ({ top: 8, bottom: 8 + 0 * bottomH, left: 8, right: 8 }), [bottomH]);
+  const padding = useMemo(() => ({ top: 8, bottom: 8, left: 8, right: 8 }), []);
 
   /* ---- whole district in view on first load, tilted ---- */
   const fitted = useRef(false);
@@ -413,8 +417,8 @@ export default function StormView() {
   useEffect(() => {
     if (!mapObj || fitted.current) return;
     fitted.current = true;
-    setTimeout(() => fitDistrict(50, 0), 400);
-  }, [mapObj, fitDistrict]);
+    if(!camera) fitDistrict(50, 0);
+  }, [mapObj, fitDistrict, camera]);
 
   /* ---- Realistic on/off: switching off returns to the view you had before ---- */
   const prevView = useRef<Camera | null>(null);
@@ -434,14 +438,26 @@ export default function StormView() {
     }
   };
 
-  /* ---- draw your own rain area (the browser model) ---- */
-  const test = useRainTest(TERRAIN, 'data/boundary/lahore_district.geojson');
-  const testLive = (test.status === 'running' || test.status === 'done') && !!test.domain && !!test.canvas;
+  const routePick=useRef<((p:Point)=>void)|null>(null);
+  const gridSample=useCallback((x:number,y:number)=>depthAt(x,y)?.d??null,[depthAt]);
+  const [forecast,setForecast]=useState<Alert|null>(null);
+  const [pending,setPending]=useState(false);
+  const submitted=useRef(false);
+  const launch=test.run;
+  useEffect(()=>{
+    if(!pending || submitted.current || !test.check.ok || test.status!=='idle') return;
+    submitted.current=true;
+    setPending(false);
+    void launch();
+  },[pending,test.check.ok,test.status,launch]);
+  const isForecast=forecast && test.rainMm===forecast.totalMm && test.hours===forecast.hours && test.mode==='rain' && test.closed &&
+    test.ring.length===4 && test.ring.every(([x,y],i)=>x===footprint(forecast)[i][0]&&y===footprint(forecast)[i][1]);
+  const when=isForecast ? alertClock(forecast.startPKT,test.minute) : fmtT(test.minute);
   const pickInfo: DepthInfo | null = (() => {
-    if (!pick) return null;
+    if (!pick || (!testLive && test.status!=='idle')) return null;
     if (testLive) {
       return { kind: pick.kind, depthM: test.depthAt(pick.lng, pick.lat), speedMs: null, peakM: null,
-        when: `T+${Math.floor(test.minute / 60)}:${String(Math.round(test.minute % 60)).padStart(2, '0')}`, source: 'Your rain test' };
+        when, source: test.mode==='breach'?'Ravi breach':isForecast?'Demo forecast':'Local rain' };
     }
     if (!stats || !storm) return null;
     const w = depthAt(pick.lng, pick.lat);
@@ -466,7 +482,7 @@ export default function StormView() {
     const f: FeatureCollection['features'] = [];
     const r = test.ring;
     if (r.length >= 3 && !test.drawing && test.mode === 'rain') f.push({ type: 'Feature', properties: { kind: 'area' }, geometry: { type: 'Polygon', coordinates: [[...r, r[0]]] } });
-    if (test.mode === 'breach' && test.breachRect) {
+    if (test.mode === 'breach' && test.breachRect && !test.outlet) {
       const [[a0, a1], [b0, b1]] = test.breachRect;
       f.push({ type: 'Feature', properties: { kind: 'path' }, geometry: { type: 'LineString', coordinates: [[a0, a1], [b0, a1], [b0, b1], [a0, b1], [a0, a1]] } });
     }
@@ -476,19 +492,20 @@ export default function StormView() {
     if (test.mode === 'breach' && test.breach && !test.breachRect) f.push({ type: 'Feature', properties: { kind: 'vertex' }, geometry: { type: 'Point', coordinates: test.breach } });
     if (test.status === 'done') test.ponds.forEach((pd) => f.push({ type: 'Feature', properties: { kind: 'pond', rank: pd.rank }, geometry: { type: 'Point', coordinates: [pd.lng, pd.lat] } }));
     return f.length ? { type: 'FeatureCollection', features: f } : null;
-  }, [test.ring, test.drawing, test.status, test.ponds, test.mode, test.breach, test.breachRect, test.rectStart]);
+  }, [test.ring, test.drawing, test.status, test.ponds, test.mode, test.breach, test.breachRect, test.rectStart,test.outlet]);
   const [testVersion, setTestVersion] = useState(0);
   useEffect(() => { if (testLive) setTestVersion((v) => v + 1); }, [testLive, test.minute, test.status, test.danger]);
 
+  const inlet=test.outlet?.location??test.breach;
   /* ---- the bank breaking: an animated breach on the map while the water pours out ---- */
   useEffect(() => {
     const m = mapObj;
-    if (!m || test.mode !== 'breach' || !test.breach) return;
+    if (!m || !showModel || test.mode !== 'breach' || !inlet) return;
     const el = document.createElement('div');
     el.className = 'fis-breach';
-    const mk = new Marker({ element: el, anchor: 'center' }).setLngLat(test.breach).addTo(m);
+    const mk = new Marker({ element: el, anchor: 'center' }).setLngLat(inlet).addTo(m);
     return () => { mk.remove(); };
-  }, [mapObj, test.mode, test.breach]);
+  }, [mapObj, test.mode, inlet,showModel]);
   useEffect(() => {
     const el = document.querySelector('.fis-breach');
     if (!el) return;
@@ -496,7 +513,7 @@ export default function StormView() {
     if (el.innerHTML && el.classList.contains('is-open') === open) return;
     el.classList.toggle('is-open', open);
     el.innerHTML = open ? '<span class="b-ring"></span><span class="b-ring b2"></span><span class="b-core"></span><span class="b-label">BANK BROKEN</span>' : '<span class="b-core idle"></span><span class="b-label">Breach</span>';
-  }, [test.status, test.minute, test.hours, test.breach]);
+  }, [test.status, test.minute, test.hours, inlet,mapObj,showModel]);
 
   /* ---- where the water collects: maximum depth of the whole storm, deepest pools labelled ---- */
   const [zoneCanvas, setZoneCanvas] = useState<HTMLCanvasElement | null>(null);
@@ -552,8 +569,6 @@ export default function StormView() {
   const { data: fis, err: fisErr } = useFisData();
   const plan = useMemo(() => (fis ? planScenario(fis) : null), [fis]);
   const scnClock = useScenarioClock();
-  const [fisTab, setFisTab] = useState<FisTab>('overview');
-  const [landing, setLanding] = useState(true);
   const [selected, setSelected] = useState<Selection>(null);
   const [fcHours, setFcHours] = useState(2);
   const [fisShow, setFisShow] = useState<Record<LayerKey, boolean>>(() => tabLayers('overview'));
@@ -564,28 +579,29 @@ export default function StormView() {
     const iv = window.setInterval(f, 20000);
     return () => window.clearInterval(iv);
   }, []);
-  const showModel = fisTab === 'urban' || fisTab === 'river';
   const CHIP_OF: Partial<Record<LayerKey, Chip>> = { depth: 'depth', hazard: 'hazard', collects: 'zones', natural: 'natural', people: 'people', traffic: 'traffic' };
   const layerShow = useMemo(() => {
     const o = { ...fisShow };
     (Object.keys(CHIP_OF) as LayerKey[]).forEach((k) => { o[k] = chips[CHIP_OF[k]!]; });
     // a finished bank-breach test can show its dangerous zones in place of the water
-    if (testLive && test.danger) { o.hazard = true; o.depth = false; }
+    if (testLive && showModel) { o.hazard = test.danger; o.depth = !test.danger; }
     return o;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fisShow, chips, testLive, test.danger]);
+  }, [fisShow, chips, testLive, test.danger,showModel]);
   const toggleLayer = (k: LayerKey) => {
+    if(k==='cameras' && selected?.kind==='camera') setSelected(null);
     const c = CHIP_OF[k];
     if (c) toggle(c);
     else setFisShow((s) => ({ ...s, [k]: !s[k] }));
   };
-  const MODEL_KEYS: LayerKey[] = ['depth', 'hazard', 'collects', 'people'];
-  const FIS_KEYS: LayerKey[] = ['scenario', 'avoid', 'forecast', 'hotspots', 'cameras', 'incidents', 'rescue', 'wasa', 'shelters', 'zones', 'ucs', 'natural', 'traffic'];
+  const MODEL_KEYS: LayerKey[] = testLive ? (test.danger?['hazard']:['depth']) : ['depth', 'hazard', 'collects', 'people'];
+  const FIS_KEYS: LayerKey[] = ['scenario', 'avoid', 'forecast', 'hotspots', 'incidents', 'rescue', 'wasa', 'shelters', 'zones', 'ucs', 'natural', 'traffic'];
   const legendKeys = (showModel ? [...MODEL_KEYS, ...FIS_KEYS] : FIS_KEYS).filter((k) => scnClock.t >= 0 || (k !== 'scenario' && k !== 'avoid'));
 
   const flyTo = useCallback((lon: number, lat: number, zoom = 14.6) => setCamera({ center: [lon, lat], zoom, pitch: 52, bearing: 0 }), []);
   const select = useCallback((s: Selection) => {
     setSelected(s);
+    if(s?.kind==='camera')setPick(null);
     if (!s || !fis) return;
     const d = fis.demo;
     const find = (): { lon: number; lat: number } | undefined => {
@@ -614,17 +630,33 @@ export default function StormView() {
 
   const goTab = (k: FisTab) => {
     setSelected(null);
+    setPick(null);
+    setPending(false);
+    test.setPlaying(false);
+    if(k!=='urban' && k!=='river' && (test.drawing||test.picking)) test.clear();
     setFisTab(k);
-    setFisShow((v) => ({ ...tabLayers(k), traffic: v.traffic, natural: v.natural }));
-    if (k === 'river') { setFloodType('river'); setCamera({ center: [74.29, 31.585], zoom: 11.6, pitch: 45, bearing: 0 }); }
-    else if (k === 'urban') { setFloodType('flash'); setTab('example'); }
+    setFisShow((v) => ({ ...tabLayers(k), cameras:v.cameras, traffic: v.traffic, natural: v.natural }));
+    if (k === 'river') { setFloodType('river');setTab('river'); setCamera({ center: [74.29, 31.585], zoom: 11.6, pitch: 45, bearing: 0 }); }
+    else if (k === 'urban') { setFloodType('flash'); setTab(test.mode==='rain' && test.closed?'draw':'example'); }
     else if ((k === 'response' || k === 'forecast') && scnClock.t >= 0 && plan) flyTo(plan.hot.lon, plan.hot.lat, 13.2);
     else if (k === 'overview') fitDistrict(chips.realistic ? 50 : 0);
     else setCamera({ center: [74.325, 31.535], zoom: k === 'forecast' ? 12.3 : 12, pitch: 40, bearing: 0 });
     if (k !== 'urban' && k !== 'river') setPlaying(false);
   };
+  const runForecast=(alert:Alert)=>{
+    goTab('urban');
+    setTab('draw');setPlaying(false);setErr(null);
+    test.useOutline(footprint(alert));
+    test.setRainMm(alert.totalMm); test.setHours(alert.hours); test.setAfterHours(1);
+    test.setLosses('cn90');
+    scnClock.reset();setForecast(alert); submitted.current=false;setPending(true);
+    const [w,s,e,n]=alert.bounds;
+    setCamera({center:[(w+e)/2,(s+n)/2],pitch:25,zoom:13.3,bearing:0});
+    setFisShow(v=>({...v,hotspots:false,wasa:false}));
+  };
   const runScenario = () => {
     if (!plan) return;
+    setPick(null); test.setPlaying(false);
     scnClock.start();
     setFisTab('response');
     setFisShow({ ...tabLayers('response') });
@@ -647,8 +679,10 @@ export default function StormView() {
 
   /* ================= Flood Intelligence System ================= */
   const urbanLike = fisTab === 'urban' || fisTab === 'river';
-  const showTime = urbanLike && !!storm && !testLive;
-  const selCam = selected?.kind === 'camera' && fis ? fis.demo.cameras.find((c) => c.id === selected.id) ?? null : null;
+  const showTime = cityActive && !!storm;
+  const mapLabels=useMemo(()=>showModel && !testLive ? [...labels,...(chips.zones?pools:[])]:[],
+    [showModel,testLive,labels,chips.zones,pools]);
+  const selCam = fisShow.cameras && selected?.kind === 'camera' && fis ? fis.demo.cameras.find((c) => c.id === selected.id) ?? null : null;
   const closeCamera = useCallback(() => setSelected(null), []);
   const camHot = selCam && fis ? fis.demo.hotspots.find((h) => h.id === selCam.hotspot) ?? null : null;
   const ctx = fis && plan ? { d: fis, plan, t: scnClock.t, select, selected } : null;
@@ -682,8 +716,11 @@ export default function StormView() {
         <aside key={fisTab} className="fis-panel fis-fade">
           {!ctx && <p className="text-[12px] text-slate-500">{fisErr ? `Could not load the demo data: ${fisErr}` : 'Loading…'}</p>}
           {ctx && fisTab === 'overview' && <OverviewPanel {...ctx} go={goTab} run={runScenario} />}
+          {fisTab==='forecast' && <ForecastRun run={runForecast}/>}
           {ctx && fisTab === 'forecast' && <ForecastPanel {...ctx} hours={fcHours} setHours={setFcHours} />}
-          {ctx && fisTab === 'cameras' && <CamerasPanel {...ctx} />}
+          {fisTab==='cameras' && <button className="route-btn" aria-pressed={fisShow.cameras} onClick={()=>toggleLayer('cameras')}>Flood cameras · {fisShow.cameras?'On':'Off'}</button>}
+          {ctx && fisTab === 'cameras' && (fisShow.cameras ? <CamerasPanel {...ctx} /> :
+            <p className="px-3 text-xs">Demo Feed · Turn cameras on to browse locations. Online and offline statuses are simulated.</p>)}
           {ctx && fisTab === 'departments' && <DepartmentsPanel {...ctx} />}
           {ctx && fisTab === 'response' && <ResponsePanel {...ctx} clock={scnClock} />}
 
@@ -691,13 +728,13 @@ export default function StormView() {
             <Card title="Urban flooding — rain on the city">
               <div role="tablist" className="fis-seg fis-seg-full">
                 {([['example', 'Storms'], ['mine', 'Compare'], ['draw', 'Your rain'], ['alerts', 'Areas'], ['data', 'About data']] as const).map(([k, l]) => (
-                  <button key={k} role="tab" aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>
+                  <button key={k} role="tab" aria-pressed={tab === k} onClick={() => {if(k!==tab){setPick(null);test.clear();setPending(false);setTab(k);}}}>{l}</button>
                 ))}
               </div>
               {err && <p className="mt-2 rounded bg-rose-50 p-2 text-xs text-rose-800">{err}</p>}
               {tab === 'example' && (
                 <div className="mt-2 space-y-1.5">
-                  {examples.map((s) => <StormCard key={s.id} s={s} active={s.id === stormId} onClick={() => { setStormId(s.id); setPlaying(false); }} />)}
+                  {examples.map((s) => <StormCard key={s.id} s={s} active={s.id === stormId} onClick={() => { test.clear();setPick(null);setStormId(s.id); setPlaying(false); }} />)}
                   {storm && index && (
                     <p className="pt-1 text-[11px] leading-snug text-slate-500">
                       {storm.rp ? `A ${rpLabel(storm.rp)}, ${storm.duration_h}-hour storm: ${storm.total_mm} mm at the PMD Jail Road gauge. ` : ''}
@@ -708,13 +745,17 @@ export default function StormView() {
               )}
               {tab === 'mine' && (
                 <div className="mt-2 space-y-1.5">
-                  {project.map((s) => <StormCard key={s.id} s={s} active={s.id === stormId} onClick={() => { setStormId(s.id); setPlaying(false); }} />)}
+                  {project.map((s) => <StormCard key={s.id} s={s} active={s.id === stormId} onClick={() => { test.clear();setPick(null);setStormId(s.id); setPlaying(false); }} />)}
                   {index && <CompareTab storms={index.storms.filter((x) => x.group !== 'river')} build={BUILD} value={cmp} onChange={setCmp} />}
                 </div>
               )}
               {tab === 'draw' && (
                 <div className="mt-2 text-[12px]">
-                  <p className="mb-2 text-[11px] leading-snug text-slate-500">Draw any area, choose the rain and watch where the water runs and collects (GEM-15 terrain, ~16 m, in your browser).</p>
+                  {isForecast && <div className="mb-2 rounded-lg bg-teal-950 p-3 text-teal-100">
+                    <b>{forecast.agency} demo · {forecast.place}</b>
+                    <p>Onset {forecast.startPKT} PKT · {forecast.totalMm} mm over {forecast.hours} h</p>
+                    <p>{pending?'Preparing terrain…':testLive?'Simulation · '+when:'GEM-15 · forecast footprint'}</p>
+                  </div>}
                   <RainTestPanel test={test} map={mapObj} />
                 </div>
               )}
@@ -744,14 +785,14 @@ export default function StormView() {
               <Card title="Ravi flood scenarios">
                 <div role="tablist" className="fis-seg fis-seg-full">
                   {([['river', 'Floods'], ['alerts', 'Areas'], ['data', 'About data']] as const).map(([k, l]) => (
-                    <button key={k} role="tab" aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>
+                    <button key={k} role="tab" aria-pressed={tab === k} onClick={() => {if(k!==tab){setPick(null);test.clear();setPending(false);setTab(k);}}}>{l}</button>
                   ))}
                 </div>
                 {tab === 'river' && (
                   <div className="mt-2 space-y-1.5">
                     <p className="rounded border border-amber-300 bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-900">DUMMY river flows — illustrative, not measured or design floods</p>
                     {rivers.map((s) => (
-                      <button key={s.id} onClick={() => { setStormId(s.id); setPlaying(false); }} className={`block w-full rounded-md border px-2.5 py-1.5 text-left ${s.id === stormId ? 'border-amber-500 ring-1 ring-amber-400' : 'border-slate-200 hover:border-slate-300'}`}>
+                      <button key={s.id} onClick={() => { test.clear();setPick(null);setStormId(s.id); setPlaying(false); }} className={`block w-full rounded-md border px-2.5 py-1.5 text-left ${s.id === stormId ? 'border-amber-500 ring-1 ring-amber-400' : 'border-slate-200 hover:border-slate-300'}`}>
                         <span className="block text-[12px] text-slate-900">{s.name}</span>
                         <span className="block text-[10px] text-slate-500">Peak {(s.peak_cusecs ?? 0).toLocaleString('en-US')} cusecs ({(s.peak_m3s ?? 0).toLocaleString('en-US')} m³/s) · {s.sim_hours} h{!s.has_results && ' · not simulated yet'}</span>
                       </button>
@@ -769,21 +810,23 @@ export default function StormView() {
         {/* ---------- centre: the map ---------- */}
         <div className="flex min-h-[70vh] flex-col gap-2 lg:min-h-0">
           <div className="relative min-h-[60vh] flex-1 overflow-hidden rounded-lg border border-slate-200 lg:min-h-0">
-            <StormMap
-              canvas={!showModel ? null : testLive ? test.canvas : diffCanvas ?? zoneCanvas ?? (chips.depth ? canvas : null)}
+            {!landing && <StormMap
+              canvas={!showModel ? null : testLive ? test.canvas : test.status!=='idle'||test.picking||test.drawing ? null : diffCanvas ?? zoneCanvas ?? (chips.depth ? canvas : null)}
               coordinates={testLive && test.domain ? test.domain.coordinates : stats?.grid.coordinates ?? null}
               canvasVersion={canvasVersion + testVersion}
               padding={padding}
-              drawing={test.drawing || test.picking}
-              shapes={shapes}
+              drawing={showModel&&(test.drawing || test.picking)}
+              shapes={showModel?shapes:null}
               onMapClick={(lng, lat) => {
-                if (test.picking) {
+                if (showModel && test.picking) {
                   if (!test.rectStart) { test.pickCorner(lng, lat); return true; }
                   test.pickCorner(lng, lat);
                   setCamera({ center: [(test.rectStart[0] + lng) / 2, (test.rectStart[1] + lat) / 2], zoom: 14.3, pitch: 55, bearing: 0 });
                   return true;
                 }
-                if (test.drawing) { test.addPoint(lng, lat); return true; }
+                if (showModel && test.drawing) { test.addPoint(lng, lat); return true; }
+                if(showModel&&routePick.current){setPick(null);routePick.current([lng,lat]);return true;}
+                if(showModel && (testLive || (depthAt(lng,lat)?.d??0)>0)) return false;
                 return pickFisFeature(lng, lat);
               }}
               onMapDblClick={() => { if (test.drawing && test.ring.length >= 4) test.finishDrawing(true); }}
@@ -798,8 +841,8 @@ export default function StormView() {
               streetPhotos={chips.photos}
               onMap={setMapObj}
               camera={camera}
-              labels={showModel ? [...labels, ...(chips.zones ? pools : [])] : []}
-              onPick={(ll, kind) => { if (!showModel) return false; setPick({ lng: ll[0], lat: ll[1], kind }); return true; }}
+              labels={mapLabels}
+              onPick={(ll, kind) => { if (!showModel) return false; setSelected(null); setPick({ lng: ll[0], lat: ll[1], kind }); return true; }}
               onProbe={(ll) => {
                 if (!showModel) return null;
                 if (testLive) {
@@ -809,15 +852,15 @@ export default function StormView() {
                 }
                 return onProbe(ll);
               }}
-            />
+            />}
             <FisLayers map={mapObj} data={fis} show={fisShow} plan={plan} t={scnClock.t} selected={selected} onSelect={select} forecastHours={fcHours} />
             {pickInfo && showModel && <DepthCard info={pickInfo} onClose={() => setPick(null)} />}
             <RainSky rateMmH={!urbanLike || testLive || isRiver ? 0 : playing || tMin > 0 ? rainNow : 0} lightning={chips.lightning && !lowPower && urbanLike} wetness={!urbanLike || testLive || !storm || isRiver ? 0 : wetness(storm, tMin)} lowPower={lowPower} />
-            <div className="pointer-events-none absolute left-2 top-2 z-10 flex flex-col items-start gap-1">
+            <div className="pointer-events-none absolute left-2 right-2 top-2 z-10 flex flex-col items-start gap-1">
               <span className="rounded bg-rose-700/90 px-2 py-0.5 text-[10px] font-semibold text-white shadow">DEMO DATA · model uncalibrated · not for emergency use</span>
             </div>
             {showTime && storm && (
-              <div className="pointer-events-none absolute right-2 top-2 z-10 rounded-lg bg-slate-900/85 px-3 py-1.5 text-white shadow-lg">
+              <div className="pointer-events-none absolute right-2 top-10 z-10 rounded-lg bg-slate-900/85 px-3 py-1.5 text-white shadow-lg">
                 <p className="text-[10px] uppercase tracking-wide text-slate-300">{isRiver ? 'Since the river began to rise' : 'Since the rain began'}</p>
                 <p className="text-[20px] font-semibold leading-none tabular-nums">{Math.floor(tMin / 60)}:{String(Math.floor(tMin % 60)).padStart(2, '0')} <span className="text-[11px] font-normal text-slate-300">h:min · {clock(startH, tMin)}</span></p>
                 <p className="mt-0.5 text-[10px] text-slate-300">{isRiver ? `Ravi ${fNow?.inflow_m3s != null ? Math.round(fNow.inflow_m3s * 35.315).toLocaleString('en-US') : '—'} cusecs (dummy)` : rainNow > 0 ? `Raining ${rainNow.toFixed(0)} mm/h` : tMin >= storm.duration_h * 60 ? 'Rain has stopped' : 'Not raining'}</p>
@@ -830,12 +873,14 @@ export default function StormView() {
               <Raindrops map={mapObj} sample={sampleFlow} rateMmH={rainNow} simSecPerSec={playing ? speed * 60 : 60} density={dropCount} />
             )}
             <Traffic map={mapObj} on={chips.traffic} running={playing || !urbanLike} lowPower={lowPower} />
-            <Legend keys={legendKeys} show={layerShow} toggle={toggleLayer} />
+            {!(pickInfo && showModel) && <Legend keys={legendKeys} show={layerShow} local={showModel&&testLive} toggle={toggleLayer} />}
           </div>
 
           {/* ---------- map bar ---------- */}
-          <div ref={bottomRef as never} className="fis-bar">
-            {urbanLike && (
+          <div className="fis-bar">
+            <ChipBtn on={fisShow.cameras} onClick={()=>toggleLayer('cameras')} title="Show or hide roadside cameras">Cameras {fisShow.cameras?'on':'off'}</ChipBtn>
+            {urbanLike && testLive && <span className="text-teal-300">{test.mode==='breach'?'Bank breach':isForecast?'Forecast':'Rain'} · {when}</span>}
+            {cityActive && (
               <>
                 <button aria-label={playing ? 'Pause' : 'Play'} onClick={() => { if (tMin >= total) setTMin(0); setPlaying((p) => !p); }} className="flex h-7 w-7 items-center justify-center rounded-full bg-teal-400 text-slate-900 shadow disabled:opacity-40" disabled={!stats}>
                   {playing ? '❚❚' : '▶'}
@@ -868,7 +913,7 @@ export default function StormView() {
             <span className="ml-auto" />
             <button onClick={() => { fitDistrict(chips.realistic ? 50 : 0); }} className="rounded-full border border-slate-400 px-3 py-1 text-[11px] font-medium text-slate-800">⌂ Full Lahore</button>
             <ChipBtn on={!lowPower} onClick={() => { userDetail.current = true; setLowPower((v) => !v); }} title="Full detail or a lighter view for slower computers and phones">{lowPower ? 'Detail: light' : 'Detail: full'}</ChipBtn>
-            {urbanLike && <a href="#details" className="rounded-full border border-slate-300 px-2 py-1 text-[11px] text-slate-700">↓ Chart</a>}
+            {urbanLike && !testLive && test.status==='idle' && <a href="#details" className="rounded-full border border-slate-300 px-2 py-1 text-[11px] text-slate-700">↓ Chart</a>}
           </div>
         </div>
 
@@ -876,18 +921,32 @@ export default function StormView() {
         <aside className="fis-panel">
           {selCam && ctx && (
             <CameraPanel key={selCam.id} cam={selCam}
-              source={urbanLike ? testLive ? 'Local test' : 'Model grid' : 'Hotspot'}
+              source={urbanLike ? testLive ? 'Local test' : 'Model grid' : camHot?'Hotspot':'No sensor'}
               depth={urbanLike ? testLive ? test.depthAt(selCam.lon, selCam.lat) : depthAt(selCam.lon, selCam.lat)?.d ?? null
                 : camHot ? hotspotDepth(camHot, plan, scnClock.t) : null}
-              raining={urbanLike ? testLive ? test.raining : rainNow > 0
+              raining={urbanLike ? testLive ? test.raining && pointInRing(selCam.lon,selCam.lat,test.ring) : rainNow > 0
                 : !!plan && km(selCam, plan.hot) <= plan.radiusKm && scnClock.t >= 15 && scnClock.t < plan.hours * 60}
               ucName={fis?.ucs.features.find((f) => f.properties.id === selCam.uc)?.properties.name} onClose={closeCamera} />
           )}
-          {ctx && <Card title="Key figures"><Kpis {...ctx} /></Card>}
+          {urbanLike && fis && <RoutePanel key={fisTab} map={mapObj} cams={fis.demo.cameras}
+            sample={testLive?test.depthAt:gridSample} pickRef={routePick}
+            ready={testLive?test.status==='done'&&!test.playing&&test.refining==null&&!test.danger:cityActive&&!!stats&&frameAt===stormId+'-'+tMin&&!playing&&!diffCanvas&&!zoneCanvas&&test.status==='idle'}
+            stamp={testLive?'local'+test.minute:stormId+'-'+tMin}
+            checkCamera={id=>select({kind:'camera',id})}/>}
+          {urbanLike && testLive && test.stats && <Card title={'Local simulation · '+when}>
+            <p className="mb-2 text-xs text-slate-400">Click the map for a human-scale depth check.</p>
+            {test.status==='done' && <div className="mb-2 flex items-center gap-2">
+              <button className="route-btn" onClick={()=>{test.setDanger(false);test.setPlaying(!test.playing);}}>{test.playing?'Pause':'Replay'}</button>
+              <input aria-label="Inspect simulation time" type="range" className="min-w-0 flex-1 accent-teal-400" min={0} max={test.lastMin} value={test.minute} onChange={e=>{test.setPlaying(false);test.setDanger(false);test.setMinute(+e.target.value);}}/>
+            </div>}
+            <Stat label="Inundated ≥ 3 cm" v={test.stats.wet3.toFixed(2)} u="km²"/>
+            <Stat label="Maximum depth" v={test.stats.maxDepth.toFixed(2)} u="m"/>
+            <Stat label="Water stored" v={Math.round(test.stats.stored).toLocaleString()} u="m³"/>
+          </Card>}
+          {ctx && (!testLive||!urbanLike) && <Card title="Key figures"><Kpis {...ctx} /></Card>}
           {ctx && selected && selected.kind !== 'camera' && <DetailCard {...ctx} onClose={() => setSelected(null)} />}
-          {urbanLike && (
+          {urbanLike && !testLive && test.status==='idle' && (
             <Card title={`Model now · ${fmtT(tMin)}`}>
-              {testLive && <p className="mb-1 rounded bg-sky-50 p-1 text-[10px] text-sky-800">The map shows your {test.mode === 'breach' ? 'bank-breach test' : 'rain test'}; these numbers are for the selected {isRiver ? 'river flood' : 'storm'}.</p>}
               {isRiver ? (
                 <Stat label="Ravi flow now (dummy)" v={fNow?.inflow_m3s != null ? Math.round(fNow.inflow_m3s * 35.315).toLocaleString('en-US') : '—'} u="cusecs" />
               ) : (
@@ -898,12 +957,12 @@ export default function StormView() {
               <Stat label="Out of bank ≥ 15 cm" v={fNow ? fNow.out_of_bank15_km2.toFixed(1) : '—'} u="km²" />
             </Card>
           )}
-          {ctx && <Card title="Active alerts"><Alerts {...ctx} max={6} /></Card>}
+          {ctx && (!testLive||!urbanLike) && <Card title="Active alerts"><Alerts {...ctx} max={6} /></Card>}
         </aside>
       </div>
 
       {/* ---------- below the map (urban / riverine): chart and details ---------- */}
-      {urbanLike && (
+      {urbanLike && !testLive && test.status==='idle' && (
         <section id="details" className="space-y-2 px-2 pb-6">
           <div className="fis-card p-3">
             <p className="mb-1 text-[13px] font-semibold text-slate-900">{isRiver ? 'Ravi flow (dummy) and flooded area over time' : 'Rain and flooded area over time'} <span className="text-[11px] font-normal text-slate-500">— click the chart to jump to that moment</span></p>

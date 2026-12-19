@@ -15,7 +15,7 @@ export default function RainTestPanel({ test, map }: { test: RainTest; map: MlMa
   const label = (m: number) => `${Math.floor(m / 60)}:${String(Math.round(m % 60)).padStart(2, '0')}`;
 
   return (
-    <Card title="Test rain on an area" status="verified-model">
+    <Card title="Test rain on an area" status="demo">
       <p className="mb-3 text-xs leading-relaxed text-slate-600">
         Draw an area anywhere in Lahore District, make it rain there, and watch where the water runs
         and where it collects. A 2D flood model runs in your browser on the GEM-15 15 m
@@ -24,14 +24,6 @@ export default function RainTestPanel({ test, map }: { test: RainTest; map: MlMa
 
       {/* 1. choose the area */}
       <div className="space-y-2">
-        <button type="button" disabled={busy} onClick={() => {
-            test.useOutline([[74.2585, 31.5100], [74.3173, 31.5100], [74.3173, 31.4757], [74.2585, 31.4757]]);
-            test.setRainMm(50); test.setHours(2); test.setAfterHours(1); test.setLeadMin(120);
-            map?.fitBounds([[74.25, 31.47], [74.325, 31.516]], { padding: 40, pitch: 50, duration: 1200 });
-          }}
-          className="w-full rounded-md border border-amber-400 bg-amber-50 p-2 text-left text-xs text-amber-900 hover:bg-amber-100">
-          <b>⚠ PMD warning example:</b> 50 mm of rain in 2 h over Punjab University and around it, starting in 2 hours. Click to set it up, then press “Make it rain” to see the runoff before the rain comes.
-        </button>
         <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">1. Draw the area</p>
         <div className="flex flex-wrap gap-1.5">
           {!test.drawing ? (
@@ -109,9 +101,6 @@ export default function RainTestPanel({ test, map }: { test: RainTest; map: MlMa
         <button type="button" className="btn btn-primary w-full justify-center" disabled={!test.check.ok || busy} onClick={() => void test.run()}>
           {test.status === 'loading' ? 'Reading the terrain…' : test.status === 'running' ? `Raining… ${Math.round(test.progress * 100)}%` : '☔ Make it rain'}
         </button>
-        {test.leadMin > 0 && test.closed && (
-          <p className="rounded bg-amber-50 p-1.5 text-[11px] text-amber-900">PMD: rain expected in {Math.floor(test.leadMin / 60)} h {test.leadMin % 60 ? `${test.leadMin % 60} min` : ''} — this run shows now where the runoff will go when it comes, so teams and pumps can be sent ahead.</p>
-        )}
         {test.refining != null && <p className="text-[11px] text-slate-500">Sharpening to the 16 m grid in the background… {Math.round(test.refining * 100)}%</p>}
         {test.status === 'running' && (
           <div className="h-1.5 overflow-hidden rounded bg-sky-100">
@@ -132,7 +121,7 @@ export default function RainTestPanel({ test, map }: { test: RainTest; map: MlMa
             <input type="range" min={0} max={test.lastMin} step={1} value={Math.round(test.minute)} disabled={!done}
               onChange={(e) => { test.setPlaying(false); test.setMinute(Number(e.target.value)); }}
               aria-label="Time since the rain started" className="min-w-0 flex-1 accent-sky-700" />
-            <span className="font-mono text-sm font-semibold tabular-nums text-sky-950">T+{label(test.minute)}</span>
+            <span className="font-mono text-sm font-semibold tabular-nums text-sky-300">T+{label(test.minute)}</span>
           </div>
           <p className={`rounded px-2 py-1 text-xs font-medium ${test.raining ? 'bg-sky-100 text-sky-900' : 'bg-slate-100 text-slate-600'}`}>
             {test.raining ? `☔ Raining ${nf(test.rainRateMmH, 1)} mm/h on the area` : 'Rain has stopped — water is still moving'}

@@ -55,14 +55,15 @@ function Detail({ k }: { k: LayerKey }) {
   return null;
 }
 
-export default function Legend({ keys, show, toggle }: { keys: LayerKey[]; show: Record<LayerKey, boolean>; toggle: (k: LayerKey) => void }) {
-  const [open, setOpen] = useState(true);
+export default function Legend({ keys, show, toggle, local }: { local?:boolean; keys: LayerKey[]; show: Record<LayerKey, boolean>; toggle: (k: LayerKey) => void }) {
+  const [expanded,setExpanded]=useState<boolean>();
+  const open=expanded??!local;
   const [more, setMore] = useState(false);
   const on = keys.filter((k) => show[k]);
   const off = keys.filter((k) => !show[k]);
   return (
     <div className="fis-legend pointer-events-auto absolute bottom-3 right-3 z-20 w-[232px] rounded-lg border border-slate-200 bg-white/95 text-[11px] shadow-lg backdrop-blur">
-      <button onClick={() => setOpen((o) => !o)} className="flex w-full items-center justify-between px-2.5 py-1.5 font-semibold text-slate-900">
+      <button onClick={() => setExpanded(!open)} className="flex w-full items-center justify-between px-2.5 py-1.5 font-semibold text-slate-900">
         <span>Legend &amp; layers <span className="font-normal text-slate-500">({on.length})</span></span><span className="text-slate-500">{open ? '▾' : '▸'}</span>
       </button>
       {open && (
@@ -71,11 +72,11 @@ export default function Legend({ keys, show, toggle }: { keys: LayerKey[]; show:
           {on.map((k) => (
             <div key={k} className="py-0.5">
               <label className="flex cursor-pointer items-center gap-1.5 text-slate-800">
-                <input type="checkbox" checked onChange={() => toggle(k)} className="h-3 w-3 accent-teal-500" aria-label={`Hide ${LAYER_LABEL[k]}`} />
+                <input type="checkbox" checked disabled={local && (k==="depth"||k==="hazard")} onChange={() => toggle(k)} className="h-3 w-3 accent-teal-500" aria-label={`Hide ${LAYER_LABEL[k]}`} />
                 <span className="flex w-5 justify-center"><Swatch k={k} /></span>
                 <span>{LAYER_LABEL[k]}</span>
               </label>
-              <Detail k={k} />
+              {local && k==='depth'?<div className="ml-6 text-xs"><div className="h-2 rounded" style={{background:'linear-gradient(90deg,#a5f3fc,#2ec5f0,#7846f0,#e03fd8)'}}/>1 cm · 10 cm · 60 cm · 3 m+</div>:<Detail k={k} />}
             </div>
           ))}
           {off.length > 0 && (

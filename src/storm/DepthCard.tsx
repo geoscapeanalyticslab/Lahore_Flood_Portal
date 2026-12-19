@@ -1,3 +1,4 @@
+import {useState} from 'react';
 import { HAZARD, hazardClass } from './frames';
 
 /**
@@ -46,9 +47,9 @@ function verdict(kind: PlaceKind, d: number): string {
 }
 
 function Figure({ kind, d }: { kind: PlaceKind; d: number }) {
-  const top = kind === 'building' ? 7 : 2; // metres shown on the scale
+  const top = Math.max(kind==='building'?7:2,Math.ceil(d)); // metres shown on the scale
   const y = (m: number) => H - PAD_B - (Math.min(m, top) / top) * (H - PAD_B - PAD_T);
-  const ticks = kind === 'building' ? [0, 2, 4, 6] : [0, 0.5, 1, 1.5, 2];
+  const ticks = [0,1,2,3,4].map(n=>n*top/4);
   const wy = y(Math.max(0, d));
   const id = `fig-${kind}`;
   // shapes, drawn in metres: x from 0 (left of the figure area), y up from the ground
@@ -83,7 +84,7 @@ function Figure({ kind, d }: { kind: PlaceKind; d: number }) {
     );
   }
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="shrink-0">
+    <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="max-w-[50%] shrink-0">
       <defs><clipPath id={id}>{shape}</clipPath></defs>
       {/* scale */}
       {ticks.map((t) => (
@@ -111,31 +112,35 @@ function Figure({ kind, d }: { kind: PlaceKind; d: number }) {
 }
 
 export default function DepthCard({ info, onClose }: { info: DepthInfo; onClose: () => void }) {
+  const [figure,setFigure]=useState<PlaceKind>('open');
   const title = info.kind === 'road' ? 'Depth on the road' : info.kind === 'building' ? 'Depth at this building' : 'Depth here';
   const d = info.depthM;
   const hc = d != null && info.speedMs != null ? hazardClass(d, info.speedMs) : 0;
   const hz = hc ? HAZARD[hc - 1] : null;
   return (
-    <div className="pointer-events-auto absolute bottom-3 right-12 z-20 w-[310px] max-w-[calc(100%-4rem)] rounded-xl border border-slate-200 bg-white/95 p-2.5 shadow-xl backdrop-blur">
+    <div role="dialog" aria-label="Modelled water depth" className="depth-popup pointer-events-auto absolute bottom-3 right-3 z-30 w-[334px] max-w-[calc(100%-1.5rem)] max-h-[90%] overflow-auto rounded-xl border border-slate-200 bg-white/95 p-2.5 shadow-xl backdrop-blur">
       <div className="flex items-start justify-between">
         <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{title}</p>
         <button onClick={onClose} className="-mr-1 -mt-1 px-1 text-slate-400 hover:text-slate-700" aria-label="Close">✕</button>
       </div>
+      {d!=null && <div className="my-1 flex gap-1">
+        {(['open','road','building'] as const).map(k=><button key={k} className="route-btn" aria-pressed={figure===k} onClick={()=>setFigure(k)}>{k==='open'?'Person · 1.75 m':k==='road'?'Car':'House'}</button>)}
+      </div>}
       {d == null ? (
-        <p className="mt-1 text-[12px] text-slate-600">Outside the model area.</p>
+        <p className="mt-1 text-[12px] text-slate-600">No model depth here.</p>
       ) : (
         <div className="flex items-end gap-2">
-          <Figure kind={info.kind} d={d} />
+          <Figure kind={figure} d={d} />
           <div className="min-w-0 pb-3 text-[12px] leading-snug">
-            <p className="text-xl font-bold tabular-nums text-slate-900">{d < 0.01 ? 'Dry' : `${d.toFixed(2)} m`}</p>
+            <p className="text-xl font-bold tabular-nums text-slate-900">{d === 0 ? '0 cm' : `${Number((d*100).toFixed(1))} cm`}</p>
             {d >= 0.01 && <p className="text-[11px] text-slate-500">{(d * 3.281).toFixed(1)} ft{info.speedMs != null ? (info.speedMs < 0.01 ? ' · still water' : ` · moving ${info.speedMs.toFixed(2)} m/s`) : ''}</p>}
-            {d >= 0.01 ? <p className="mt-1 font-medium text-slate-800">{verdict(info.kind, d)}</p> : <p className="mt-1 text-[11px] text-slate-500">No water here at this moment</p>}
+            {d >= 0.01 ? <p className="mt-1 font-medium text-slate-800">{verdict(figure, d)}</p> : <p className="mt-1 text-[11px] text-slate-500">No water here at this moment</p>}
             {hz && <p className="mt-1 flex items-start gap-1 text-[11px] text-slate-600"><span className="mt-0.5 h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: hz.color }} /><span><b>{hz.label}</b> {hz.who}</span></p>}
             {info.peakM != null && <p className="mt-1 text-[11px] text-slate-500">Deepest here in this storm: <b>{info.peakM < 0.01 ? 'dry' : `${info.peakM.toFixed(2)} m`}</b></p>}
           </div>
         </div>
       )}
-      <p className="text-[10px] text-slate-400">{info.when} · {info.source}. Model depth, uncalibrated; figure is a guide (person 1.75 m, car 1.45 m).</p>
+      <p className="text-[10px] text-slate-600">{info.when} · {info.source}. Model depth, uncalibrated; figure is a guide (person 1.75 m, car 1.45 m).</p>
     </div>
   );
 }

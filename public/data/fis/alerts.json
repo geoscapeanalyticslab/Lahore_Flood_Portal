@@ -1,0 +1,12 @@
+[
+  {
+    "id": "PMD-PU-DEMO",
+    "agency": "PMD",
+    "demo": true,
+    "place": "University of the Punjab · Quaid-e-Azam Campus",
+    "startPKT": "16:00",
+    "totalMm": 60,
+    "hours": 2,
+    "bounds": [74.283, 31.484, 74.317, 31.512]
+  }
+]

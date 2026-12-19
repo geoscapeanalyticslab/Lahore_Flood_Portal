@@ -117,6 +117,7 @@ export function useScenarioClock() {
     if (!running) return;
     let raf = 0, last: number | undefined;
     const tick = (now: number) => {
+      if(last!==undefined && now-last<90){raf=requestAnimationFrame(tick);return;}
       tRef.current = Math.min(180, tRef.current + ((now - (last ?? now)) / 1000) * rate);
       last = now;
       setT(tRef.current);

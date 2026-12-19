@@ -1,8 +1,9 @@
+import { bankCells, type Bank } from './bank';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FeatureCollection, Polygon, MultiPolygon } from 'geojson';
 import { fetchJson } from '../lib/data';
 import type { LayerConfig, TerrainMeta } from '../lib/types';
-import { groundPx, latToPx, lonToPx, loadElevation, planDomain, pointInRing, pxToLat, pxToLon, rasterizeRing, ringAreaKm2, type Domain, type Ring } from './grid';
+import { loadElevation, planDomain, pointInRing, pxToLat, pxToLon, rasterizeRing, ringAreaKm2, type Domain, type Ring } from './grid';
 import type { SimStats } from './localInertial';
 import { HAZARD } from '../storm/frames';
 import type { WorkerMessage, WorkerRequest } from './floodWorker';
@@ -89,6 +90,9 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
   const [picking, setPicking] = useState(false);
   const [riverCusecs, setRiverCusecs] = useState(200000);
   const [sharePct, setSharePct] = useState(10);
+  const [bank,setBank]=useState<Bank>('auto');
+  const [outlet,setOutlet]=useState<Omit<ReturnType<typeof bankCells>,'cells'> | null>(null);
+  const validCells=useRef<Uint8Array | null>(null);
   const [river, setRiver] = useState<{ line: [number, number][]; area: [number, number][] } | null>(null);
   useEffect(() => {
     void fetchJson<FeatureCollection>('data/river/ravi.geojson')
@@ -107,7 +111,8 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
   const [refining, setRefining] = useState<number | null>(null); // progress of the 16 m pass, while it runs
   const minuteRef = useRef(0);
   const shown = useRef<Uint16Array | null>(null);
-  const colours = useMemo(lut, []);
+  const colours = useMemo(()=>lut(), []);
+  const pixels=useRef<ImageData | null>(null);
   const canvas = useMemo(() => (typeof document === 'undefined' ? null : document.createElement('canvas')), []);
   // seconds between stored snapshots: 2 min, longer for long runs so memory stays small (≤ ~360 snapshots)
   const snapRef = useRef(120);
@@ -128,7 +133,7 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
       })
       .catch(() => {});
   }, [districtPath]);
-  useEffect(() => () => worker.current?.terminate(), []);
+  useEffect(() => () => {runId.current++; worker.current?.terminate();}, []);
 
   const areaKm2 = ringAreaKm2(ring);
   const closed = !drawing && ring.length >= 3;
@@ -137,6 +142,7 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     if (!closed) return { ok: false, message: null, plan: null };
     if (!terrainMeta) return { ok: false, message: 'Terrain is still loading.', plan: null };
     if (mode === 'breach') {
+      if (!river) return {ok:false,message:'Ravi bank geometry unavailable or loading.',plan:null};
       if (!breach) return { ok: false, message: null, plan: null };
       if (river) {
         const kmLat = 111.32, kmLon = 111.32 * Math.cos((breach[1] * Math.PI) / 180);
@@ -160,8 +166,8 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
 
   /* ---- drawing ---- */
   const startDrawing = useCallback(() => {
+    runId.current++; setOutlet(null); setRefining(null); setRectDraw(false);
     worker.current?.terminate();
-    snapRef.current = Math.max(120, Math.ceil(((hours + afterHours) * 3600) / 360 / 60) * 60);
     snaps.current = [];
     setNSnaps(0);
     setStatus('idle');
@@ -171,10 +177,12 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     setPicking(false);
     setBreachPt(null);
     setRectDraw(false);
-    setLeadMin(0);
     setDrawing(true);
   }, []);
   const startRect = useCallback(() => {
+    runId.current++;
+    setOutlet(null);
+    setRefining(null);
     worker.current?.terminate();
     snaps.current = [];
     setNSnaps(0);
@@ -184,7 +192,6 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     setMode('rain');
     setPicking(false);
     setBreachPt(null);
-    setLeadMin(0);
     setRectDraw(true);
     setDrawing(true);
   }, []);
@@ -200,14 +207,16 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     }
     setRing((r) => [...r, [lng, lat]]);
   }, [rectDraw, ring]);
-  /** PMD lead time shown with a rain test, minutes (0 = none) */
-  const [leadMin, setLeadMin] = useState(0);
   const finishDrawing = useCallback((fromDoubleClick = false) => {
     // a double-click also fires two clicks; the second one added a duplicate corner
     if (fromDoubleClick) setRing((r) => r.slice(0, -1));
     setDrawing(false);
   }, []);
   const useOutline = useCallback((r: Ring) => {
+    setDomain(null); setPicking(false); setRectStart(null); setBreachRect(null); setPlaying(false); setDanger(false); setRectDraw(false);
+    runId.current++;
+    setOutlet(null);
+    setRefining(null);
     worker.current?.terminate();
     snaps.current = [];
     setNSnaps(0);
@@ -230,6 +239,9 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
   }, [rectStart]);
   const setBreach = useCallback((lng: number, lat: number) => { setBreachRect(null); setBreachInner(lng, lat); }, []);
   function setBreachInner(lng: number, lat: number) {
+    runId.current++;
+    setOutlet(null);
+    setRefining(null);
     worker.current?.terminate();
     setDanger(false);
     snaps.current = [];
@@ -247,6 +259,10 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     setRing([[lng - dLon, lat - dLat], [lng + dLon, lat - dLat], [lng + dLon, lat + dLat], [lng - dLon, lat + dLat]]);
   }
   const startPicking = useCallback(() => {
+    setDrawing(false); setPlaying(false); setBank('auto');
+    runId.current++;
+    setOutlet(null);
+    setRefining(null);
     worker.current?.terminate();
     snaps.current = [];
     setNSnaps(0);
@@ -271,6 +287,9 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     setRectStart(null);
     setDanger(false);
     setMode('rain');
+    runId.current++;
+    setOutlet(null);
+    setRefining(null);
     worker.current?.terminate();
     snaps.current = [];
     setNSnaps(0);
@@ -284,7 +303,7 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
 
   /* ---- dangerous zones: the worst ARR hazard class each cell reached (depth x speed) ---- */
   const hazard = useMemo(() => {
-    if (status !== 'done' || !domain || snaps.current.length === 0) return null;
+    if (mode !== 'breach' || status !== 'done' || !domain || snaps.current.length === 0) return null;
     const n = domain.nx * domain.ny;
     const cls = new Uint8Array(n);
     for (const sn of snaps.current)
@@ -299,7 +318,7 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     for (let k = 0; k < n; k++) area[cls[k]] += (domain.dx * domain.dx) / 1e6;
     return { cls, areaKm2: area };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, domain, nSnaps]);
+  }, [status, domain, nSnaps, mode]);
 
 
   /* ---- drawing the water for a moment ---- */
@@ -319,7 +338,10 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
       if (canvas.height !== domain.ny) canvas.height = domain.ny;
       const c2 = canvas.getContext('2d');
       if (!c2) return;
-      const img = c2.createImageData(domain.nx, domain.ny);
+      if(pixels.current?.width!==domain.nx || pixels.current.height!==domain.ny)
+        pixels.current=c2.createImageData(domain.nx,domain.ny);
+      const img=pixels.current;
+      img.data.fill(0);
       const px = img.data;
       if (danger && hazard) {
         for (let k = 0; k < n; k++) {
@@ -395,78 +417,32 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
       setError(null);
       setPlaying(false);
       setProgress(0);
+      shown.current=null; minuteRef.current=0; setMinuteState(0);
       setDomain(d);
       setStatus('loading');
       snapRef.current = Math.max(120, Math.ceil(((hours + afterHours) * 3600) / 360 / 60) * 60);
     } else setRefining(0);
     try {
       const z = await loadElevation(d, terrain.path, terrain.metaPath!);
+      if(runId.current!==id) return false;
+      let resolved: typeof outlet = null;
       let mask: Uint8Array;
       let inflow: { cells: Int32Array; tSec: number[]; q: number[] } | undefined;
       if (mode === 'breach' && breach) {
         mask = new Uint8Array(d.nx * d.ny); // no rain
-        // the river itself is a wall: the model follows only the water that leaves through the breach
-        const bx = lonToPx(breach[0], d.z) - d.px0, by = latToPx(breach[1], d.z) - d.py0;
-        if (river) {
-          const rm = rasterizeRing(river.area, d);
-          for (let k = 0; k < rm.length; k++) if (rm[k]) z[k] = NaN;
-          // only the bank that breaks: every cell on the other side of the river's centreline
-          // is closed, so the water spreads from the chosen side only
-          const P = river.line.map(([lo, la]) => [lonToPx(lo, d.z) - d.px0, latToPx(la, d.z) - d.py0] as [number, number]);
-          const pad = 200;
-          const segs: number[][] = [];
-          for (let a = 0; a + 1 < P.length; a++) {
-            const [x0, y0] = P[a], [x1, y1] = P[a + 1];
-            if (Math.max(x0, x1) < -pad || Math.min(x0, x1) > d.nx + pad || Math.max(y0, y1) < -pad || Math.min(y0, y1) > d.ny + pad) continue;
-            segs.push([x0, y0, x1, y1]);
-          }
-          const side = (x: number, y: number) => {
-            let best = Infinity, sg = 0;
-            for (const [x0, y0, x1, y1] of segs) {
-              const vx = x1 - x0, vy = y1 - y0, L2 = vx * vx + vy * vy || 1;
-              const t = Math.max(0, Math.min(1, ((x - x0) * vx + (y - y0) * vy) / L2));
-              const ex = x - (x0 + t * vx), ey = y - (y0 + t * vy);
-              const d2 = ex * ex + ey * ey;
-              if (d2 < best) { best = d2; sg = Math.sign(vx * (y - y0) - vy * (x - x0)); }
-            }
-            return sg;
-          };
-          if (segs.length) {
-            const mine = side(bx, by);
-            for (let j = 0; j < d.ny; j++)
-              for (let i = 0; i < d.nx; i++) {
-                const k = j * d.nx + i;
-                if (Number.isFinite(z[k]) && side(i + 0.5, j + 0.5) !== mine) z[k] = NaN;
-              }
-          }
-        }
-        const cell = groundPx(breach[1], d.z);
-        const r = Math.max(3, 200 / cell);
-        let best: number[] = [];
-        // breach cells: dry land within 60 m of the click; if the click is in the river, the nearest land
-        for (let rr = r; rr <= 600 / cell && best.length === 0; rr += 2)
-          for (let j = Math.floor(by - rr); j <= Math.ceil(by + rr); j++)
-            for (let i = Math.floor(bx - rr); i <= Math.ceil(bx + rr); i++) {
-              if (i < 0 || j < 0 || i >= d.nx || j >= d.ny || (i + 0.5 - bx) ** 2 + (j + 0.5 - by) ** 2 > rr * rr) continue;
-              if (Number.isFinite(z[j * d.nx + i]) && !best.includes(j * d.nx + i)) best.push(j * d.nx + i);
-            }
-        const dist = (k: number) => ((k % d.nx) + 0.5 - bx) ** 2 + (Math.floor(k / d.nx) + 0.5 - by) ** 2;
-        best = best.sort((a, b) => dist(a) - dist(b)).slice(0, 120);
-        if (breachRect) {
-          // the drawn rectangle: every dry cell inside it on this bank is part of the breach
-          const xs = breachRect.map(([lo]) => lonToPx(lo, d.z) - d.px0), ys = breachRect.map(([, la]) => latToPx(la, d.z) - d.py0);
-          const inRect: number[] = [];
-          for (let j = Math.max(0, Math.floor(Math.min(...ys))); j <= Math.min(d.ny - 1, Math.ceil(Math.max(...ys))); j++)
-            for (let i = Math.max(0, Math.floor(Math.min(...xs))); i <= Math.min(d.nx - 1, Math.ceil(Math.max(...xs))); i++)
-              if (Number.isFinite(z[j * d.nx + i])) inRect.push(j * d.nx + i);
-          if (inRect.length) best = inRect.length > 1500 ? inRect.sort((a, b) => dist(a) - dist(b)).slice(0, 1500) : inRect;
-        }
-        if (!best.length) throw new Error('No dry land found next to this point. Click on the river bank.');
+        if(!river) throw Error('Ravi bank geometry unavailable.');
+        const {cells,...position}=bankCells(d,z,river,breach,breachRect,bank);
+        if(preview) setOutlet(position);
+        resolved=position;
         const T = hours * 3600;
-        inflow = { cells: Int32Array.from(best), tSec: [0, Math.min(900, T / 2), Math.max(T - 900, T / 2), T], q: [0, breachQ, breachQ, 0] };
+        inflow = { cells, tSec: [0, Math.min(900, T / 2), Math.max(T - 900, T / 2), T], q: [0, breachQ, breachQ, 0] };
       } else {
         mask = rasterizeRing(ring, d);
       }
+      const valid=Uint8Array.from(z, n=>Number.isFinite(n)?1:0);
+      if(!valid.includes(1) || (mode==='rain'&&!mask.some((v,i)=>!!v && !!valid[i])))
+        throw Error('Terrain missing for the selected area. Cannot simulate.');
+      if(preview) validCells.current=valid;
       const req: WorkerRequest = {
         input: {
           nx: d.nx,
@@ -488,15 +464,18 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
       worker.current = w;
       if (preview) setStatus('running');
       return await new Promise<boolean>((resolve) => {
+      let lastUpdate=-Infinity;
       w.onmessage = (ev: MessageEvent<WorkerMessage>) => {
         const m = ev.data;
         if (runId.current !== id) { w.terminate(); resolve(false); return; }
         if (m.kind === 'snapshot' && !preview) {
           local.push({ t: m.t, depth: m.depth, speed: m.speed, heading: m.heading, stats: m.stats });
-          setRefining(m.progress);
+          if(performance.now()-lastUpdate>180){setRefining(m.progress);lastUpdate=performance.now();}
         } else if (m.kind === 'snapshot') {
           snaps.current.push({ t: m.t, depth: m.depth, speed: m.speed, heading: m.heading, stats: m.stats });
           const count = snaps.current.length;
+          if(performance.now()-lastUpdate<70 && m.progress<1)return;
+          lastUpdate=performance.now();
           setNSnaps(count);
           setProgress(m.progress);
           const live = ((count - 1) * snapRef.current) / 60;
@@ -505,10 +484,18 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
         } else if (m.kind === 'done') {
           if (!preview) {
             // swap in the sharp 16 m result, keeping the moment the user is looking at
+            validCells.current=valid;
+            setOutlet(resolved);
             snaps.current = local;
             setDomain(d);
             setNSnaps(local.length);
             setRefining(null);
+          }
+          if(preview){
+            minuteRef.current=snaps.current.at(-1)!.t/60;
+            setMinuteState(minuteRef.current);
+            setNSnaps(snaps.current.length);
+            setProgress(1);
           }
           setRuntime(m.seconds);
           setSeries(snaps.current.map((x) => ({ minute: x.t / 60, stored: x.stats.storedVolume, out: x.stats.outflowVolume })));
@@ -537,15 +524,17 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
       w.postMessage(req, [z.buffer, mask.buffer]);
       });
     } catch (e) {
+      if (runId.current !== id) return false;
       if (preview) { setError((e as Error).message); setStatus('error'); } else setRefining(null);
       return false;
     }
-  }, [terrain, ring, rainMm, hours, afterHours, losses, mode, breach, breachRect, river, breachQ]);
+  }, [terrain, ring, rainMm, hours, afterHours, losses, mode, breach, breachRect, river, breachQ, bank]);
 
   /** quick pass one zoom coarser (~33 m, the whole spread in a few seconds), then the 16 m run */
   const run = useCallback(async () => {
     if (!check.ok || !check.plan || !terrain || !terrainMeta) return;
     const fine = check.plan;
+    setOutlet(null);
     const id = ++runId.current;
     setRefining(null);
     let coarse: Domain | null = null;
@@ -553,9 +542,11 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
       const p = planDomain(ring, fine.z - 1, terrainMeta.bounds, 520, true);
       if (!('error' in p)) coarse = p;
     }
+    // A breach must use the same bank cells from start to finish.
+    if(mode==='breach') coarse=null;
     const ok = await runOn(coarse ?? fine, 'preview', id);
     if (ok && coarse && runId.current === id) void runOn(fine, 'full', id);
-  }, [check, terrain, terrainMeta, ring, runOn]);
+  }, [check, terrain, terrainMeta, ring, runOn, mode]);
 
   /** stop the run now: the water so far stays, and can be played back */
   const stop = useCallback(() => {
@@ -564,6 +555,7 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     worker.current?.terminate();
     worker.current = null;
     if (snaps.current.length > 1) {
+      setNSnaps(snaps.current.length);
       setSeries(snaps.current.map((x) => ({ minute: x.t / 60, stored: x.stats.storedVolume, out: x.stats.outflowVolume })));
       setStatus('done');
     } else {
@@ -616,6 +608,7 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
       const y1 = toY(domain.coordinates[2][1]);
       const y = Math.floor(((y0 - toY(lat)) / (y0 - y1)) * domain.ny);
       if (x < 0 || y < 0 || x >= domain.nx || y >= domain.ny) return null;
+      if (!validCells.current?.[y*domain.nx+x]) return null;
       return shown.current[y * domain.nx + x] / 100;
     },
     [domain],
@@ -656,8 +649,6 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     useOutline,
     startRect,
     rectDraw,
-    leadMin,
-    setLeadMin,
     clear,
     rainMm,
     setRainMm,
@@ -708,6 +699,7 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     sharePct,
     setSharePct,
     breachQ,
+    bank, setBank, outlet,
     riverLine: river?.line ?? null,
   };
 }

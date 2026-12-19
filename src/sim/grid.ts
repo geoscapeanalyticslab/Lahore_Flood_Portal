@@ -112,7 +112,19 @@ export function rasterizeRing(ring: Ring, d: Domain): Uint8Array {
   const ys = px.map((p) => p[1]);
   const j0 = Math.max(0, Math.floor(Math.min(...ys)));
   const j1 = Math.min(d.ny - 1, Math.ceil(Math.max(...ys)));
-  for (let j = j0; j <= j1; j++) for (let i = 0; i < d.nx; i++) if (pointInRing(i + 0.5, j + 0.5, px)) mask[j * d.nx + i] = 1;
+  // Intersect each row once instead of testing every edge at every pixel.
+  for (let j = j0; j <= j1; j++) {
+    const y=j+.5, cuts:number[]=[];
+    for(let a=0,b=px.length-1;a<px.length;b=a++){
+      const [x0,y0]=px[b], [x1,y1]=px[a];
+      if((y0>y)!==(y1>y)) cuts.push(x0+(y-y0)*(x1-x0)/(y1-y0));
+    }
+    cuts.sort((a,b)=>a-b);
+    for(let a=0;a+1<cuts.length;a+=2){
+      const start=Math.max(0,Math.ceil(cuts[a]-.5)), end=Math.min(d.nx,Math.ceil(cuts[a+1]-.5));
+      if(end>start) mask.fill(1,j*d.nx+start,j*d.nx+end);
+    }
+  }
   return mask;
 }
 

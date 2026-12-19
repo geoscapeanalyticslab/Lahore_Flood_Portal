@@ -50,15 +50,15 @@ export default function Landing({ onOpen }: { onOpen: (tab: FisTab, run?: boolea
   const cards: [FisTab, string, string, string, boolean?][] = [
     ['urban', 'Rainfall flood', 'See where rain collects when the drains fill up.', '🌧'],
     ['river', 'River flood & bank break', 'Ravi risk zones, and draw a breach to see where water goes.', '🌊'],
-    ['response', 'Forecast to response', 'PMD warns of 60 mm in 2 h — who goes where, and when.', '🚨', true],
-    ['cameras', 'Flood cameras', 'Roadside cameras at the spots that flood first.', '📹'],
+    ['forecast', 'Simulate a forecast', 'Run a 4 PM campus rain alert on GEM-15 terrain.', '🚨'],
+    ['cameras', 'Flood cameras', 'Turn on roadside views to inspect a location.', '📹'],
   ];
   return (
     <div className="fis-landing" role="dialog" aria-label="Welcome">
       <div className="fis-landing-left">
         <div className="flex items-center gap-2"><span className="fis-logo">≋</span><span className="text-[15px] font-semibold text-white">Flood Intelligence <span className="text-teal-300">System</span></span><span className="fis-demo">Demo Data</span></div>
         <h1 className="mt-10 text-[44px] font-bold leading-[1.05] text-white">Lahore<br /><span className="text-teal-300">Flood Simulations</span></h1>
-        <p className="mt-3 max-w-md text-[15px] text-slate-300">Explore rainfall flooding, Ravi river floods and the response of PMD, Rescue 1122, WASA and the Union Councils — on a 3D map of the city.</p>
+        <p className="mt-3 max-w-md text-[15px] text-slate-300">Explore rainfall, Ravi bank breaches and rescue routes on a 3D map of Lahore.</p>
         <p className="mt-8 text-[11px] font-semibold uppercase tracking-[.16em] text-teal-300">What do you want to see?</p>
         <div className="mt-3 grid max-w-xl grid-cols-2 gap-3">
           {cards.map(([k, t, s, e, run]) => (
@@ -70,7 +70,7 @@ export default function Landing({ onOpen }: { onOpen: (tab: FisTab, run?: boolea
           ))}
         </div>
         <button onClick={() => onOpen('overview')} className="mt-6 max-w-xl rounded-md bg-teal-400 px-5 py-2.5 text-[14px] font-semibold text-slate-900 hover:bg-teal-300">Open the dashboard →</button>
-        <p className="mt-auto pt-6 text-[10px] text-slate-500">Department figures are demo data. Flood model uncalibrated — not for emergency use. © OpenStreetMap contributors · GEM-15 (Google) · WorldPop.</p>
+        <p className="mt-3 pt-1 text-[10px] text-slate-400">Department figures are demo data. Flood model uncalibrated — not for emergency use. © OpenStreetMap contributors · GEM-15 (Google) · WorldPop.</p>
       </div>
       <div className="fis-landing-right"><IsoCity /></div>
     </div>
