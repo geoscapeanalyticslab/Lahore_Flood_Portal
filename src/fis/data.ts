@@ -29,7 +29,7 @@ export function useFisData() {
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
     Promise.all([
-      fetchJson<DemoFile>('data/fis/demo.json'),
+      fetchJson<DemoFile>('data/fis/demo.json?v=' + (typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'dev')),
       fetchJson<FisData['ucs']>('data/fis/ucs.geojson'),
       fetchJson<FisData['zones']>('data/fis/river_zones.geojson'),
     ]).then(([demo, ucs, zones]) => setData({ demo, ucs, zones })).catch((e) => setErr(String(e)));
