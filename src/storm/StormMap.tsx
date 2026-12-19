@@ -181,6 +181,7 @@ async function showPhoto(m: MlMap, at: [number, number], token: string, d = 0.00
 export default function StormMap(p: StormMapProps) {
   const el = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MlMap | null>(null);
+  const [mapUnavailable, setMapUnavailable] = useState(false);
   const [ready, setReady] = useState(false);
   const live = useRef(p);
   live.current = p;
@@ -228,22 +229,29 @@ export default function StormMap(p: StormMapProps) {
         { id: 'outside-mask', type: 'fill', source: 'outside', paint: { 'fill-color': '#eef0f3', 'fill-opacity': 1 } },
       ],
     };
-    const m = new MlMap({
-      container: el.current,
-      style,
-      center: [74.36, 31.45],
-      zoom: 9.75,
-      minZoom: 8,
-      // keep the view on Lahore District (bbox 74.00-74.65 E, 31.20-31.72 N, with a margin)
-      maxBounds: [[73.2, 30.6], [75.5, 32.3]],
-      pitch: 0,
-      maxPitch: 80,
-      attributionControl: { compact: true },
-      canvasContextAttributes: { preserveDrawingBuffer: true },
-      // a lighter pixel load keeps dragging smooth on ordinary laptops
-      pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
-      fadeDuration: 0,
-    });
+    let m: MlMap;
+    try {
+      m = new MlMap({
+        container: el.current,
+        style,
+        center: [74.36, 31.45],
+        zoom: 9.75,
+        minZoom: 8,
+        // keep the view on Lahore District (bbox 74.00-74.65 E, 31.20-31.72 N, with a margin)
+        maxBounds: [[73.2, 30.6], [75.5, 32.3]],
+        pitch: 0,
+        maxPitch: 80,
+        attributionControl: { compact: true },
+        canvasContextAttributes: { preserveDrawingBuffer: true },
+        // a lighter pixel load keeps dragging smooth on ordinary laptops
+        pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
+        fadeDuration: 0,
+      });
+    } catch (error) {
+      if (!(error instanceof Error) || !/GPUInitialization|WebGL/i.test(error.name + error.message)) throw error;
+      setMapUnavailable(true);
+      return;
+    }
     mapRef.current = m;
     (window as unknown as { __lfsaStormMap?: MlMap }).__lfsaStormMap = m; // for debugging in the console
     m.on('load', () => {
@@ -662,5 +670,14 @@ export default function StormMap(p: StormMapProps) {
     restack(m);
   }, [p.shapes, ready]);
 
+  if (mapUnavailable) return (
+    <div role="status" className="absolute inset-0 grid place-items-center bg-slate-900 px-5 text-center">
+      <div className="max-w-xs rounded-lg border border-slate-600 bg-slate-800 p-4 text-sm text-slate-200">
+        <strong className="text-white">Map unavailable</strong>
+        <p className="mt-2">The interactive map needs WebGL 2. Enable graphics acceleration or try a supported browser.</p>
+        <p className="mt-2 text-teal-300">Open Cameras to explore the simulated feeds.</p>
+      </div>
+    </div>
+  );
   return <div ref={el} className="absolute inset-0" />;
 }
