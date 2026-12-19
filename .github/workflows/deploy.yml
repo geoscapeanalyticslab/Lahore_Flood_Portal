@@ -61,6 +61,17 @@ jobs:
           pip install -q shapely
           python3 scripts/preprocessing/build_traffic.py /tmp/raw
 
+      - uses: actions/cache@v4
+        id: gfsm
+        with:
+          path: public/data/gfsm
+          key: gfsm-v1-${{ hashFiles('scripts/preprocessing/build_gfsm.py', 'public/data/boundary/lahore_district.geojson', 'public/data/fis/alerts.json') }}
+      - name: Prepare Lahore susceptibility map
+        if: steps.gfsm.outputs.cache-hit != 'true'
+        run: |
+          pip install -q rasterio pillow numpy
+          python3 scripts/preprocessing/build_gfsm.py
+
       # Data first: a layer with a missing file, a wrong CRS or a demo feature
       # without its warning must never reach the published site.
       - name: Validate data
