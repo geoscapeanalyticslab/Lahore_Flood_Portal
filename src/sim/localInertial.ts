@@ -98,7 +98,6 @@ export class LocalInertial {
   /** storm end, seconds */
   readonly stormEnd: number;
   private readonly cum: Float64Array | null; // cumulative storm depth (mm) at each interval boundary
-  private readonly out: Float32Array; // per-cell outgoing volume this step, for the limiter
   private rainVol = 0;
   private effVol = 0;
   private outVol = 0;
@@ -133,7 +132,6 @@ export class LocalInertial {
     this.h = new Float32Array(nx * ny);
     this.qx = new Float32Array((nx + 1) * ny);
     this.qy = new Float32Array(nx * (ny + 1));
-    this.out = new Float32Array(nx * ny);
     this.wall = new Uint8Array(nx * ny);
     let i0 = nx, i1 = -1, j0 = ny, j1 = -1;
     for (let k = 0; k < nx * ny; k++) {
@@ -211,7 +209,7 @@ export class LocalInertial {
 
   /** advance one time step; returns the step used */
   step(limit = Infinity): number {
-    const { nx, ny, dx, z, h, qx, qy, out, wall } = this;
+    const { nx, ny, dx, z, h, qx, qy, wall } = this;
     const n2 = this.inp.manning * this.inp.manning;
     const mg = this.inp.manningGrid;
     let dt = Math.min(this.chooseDt(), limit);
@@ -276,36 +274,21 @@ export class LocalInertial {
     if (J1 === ny - 1) for (let i = I0; i <= I1; i++) qy[ny * nx + i] = edge((ny - 1) * nx + i);
 
     /* ---- 2. limiter: never take more water out of a cell than it holds ---- */
-    let needsLimiter = false;
+    // Each face has exactly one donor. Scaling an outgoing flux in place
+    // cannot change its sign, so the adjacent cell still sees an incoming
+    // (or zero) flux and its outgoing sum is unaffected. Keep the original
+    // Float32 rounding of the outgoing depth before computing the ratio.
     for (let j = J0; j <= J1; j++) {
-      for (let i = I0; i <= I1; i++) {
-        const k = j * nx + i;
-        const l = qx[j * (nx + 1) + i];
-        const r = qx[j * (nx + 1) + i + 1];
-        const u = qy[j * nx + i];
-        const d = qy[(j + 1) * nx + i];
-        out[k] = (Math.max(0, -l) + Math.max(0, r) + Math.max(0, -u) + Math.max(0, d)) * dt / dx;
-        if (out[k] > h[k]) needsLimiter = true;
-      }
-    }
-    // Skip both face sweeps when all scale factors are exactly one.
-    if (needsLimiter) {
-      const scale = (k: number) => (out[k] > h[k] && out[k] > 0 ? h[k] / out[k] : 1);
-      for (let j = J0; j <= J1; j++) {
-        for (let i = I0; i <= I1 + 1; i++) {
-          const f = j * (nx + 1) + i;
-          const q = qx[f];
-          if (q > 0 && i - 1 >= I0) qx[f] = q * scale(j * nx + i - 1);
-          else if (q < 0 && i < nx && i <= I1) qx[f] = q * scale(j * nx + i);
-        }
-      }
-      for (let j = J0; j <= J1 + 1; j++) {
-        for (let i = I0; i <= I1; i++) {
-          const f = j * nx + i;
-          const q = qy[f];
-          if (q > 0 && j > 0 && j - 1 >= J0) qy[f] = q * scale((j - 1) * nx + i);
-          else if (q < 0 && j < ny && j <= J1) qy[f] = q * scale(j * nx + i);
-        }
+      for (let i = I0, k = j * nx + I0; i <= I1; i++, k++) {
+        const f = k + j;
+        const l = qx[f], r = qx[f + 1], u = qy[k], d = qy[k + nx];
+        const out = Math.fround((Math.max(0, -l) + Math.max(0, r) + Math.max(0, -u) + Math.max(0, d)) * dt / dx);
+        if (out <= h[k] || out <= 0) continue;
+        const scale = h[k] / out;
+        if (l < 0) qx[f] = l * scale;
+        if (r > 0) qx[f + 1] = r * scale;
+        if (u < 0) qy[k] = u * scale;
+        if (d > 0) qy[k + nx] = d * scale;
       }
     }
 

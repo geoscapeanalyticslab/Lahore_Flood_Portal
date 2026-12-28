@@ -96,3 +96,25 @@ describe('local-inertial flood solver', () => {
     expect(s.h[10 * nx + 10]).toBeCloseTo(0.0113, 3);
   });
 });
+
+describe('outgoing flux limiter',()=>{
+  it('limits adjacent donors independently in both sweep directions',()=>{
+    // Two steps descending to a dry cell. The middle cell may only send
+    // its starting water downstream, even if it receives more in this step.
+    for (const direction of [-1,1]) {
+      const nx=5, ny=3;
+      const z=grid(nx,ny,(i,j)=> j===1 && i>0 && i<4 ? 105-(i-2)*direction*5 : 150);
+      const sim=new LocalInertial({nx,ny,dx:15,z,rainMask:all(nx*ny),rainMm:0,
+        rainSeconds:600,totalSeconds:600,cn:null,manning:.06});
+      const middle=nx+2, high=middle-direction, low=middle+direction;
+      sim.h[high]=.2;
+      sim.h[middle]=.1;
+      sim.step();
+      expect(sim.h[high]).toBeCloseTo(0,6);
+      expect(sim.h[middle]).toBeCloseTo(.2,6);
+      expect(sim.h[low]).toBeCloseTo(.1,6);
+      expect(sim.stats().storedVolume).toBeCloseTo(.3*15*15,4);
+      expect(sim.stats().outflowVolume).toBe(0);
+    }
+  });
+});
