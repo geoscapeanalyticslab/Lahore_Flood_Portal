@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import type { Map as MlMap } from 'maplibre-gl';
 import Chart from './Chart';
 import { Card } from './ui';
 import { nf } from '../lib/format';
@@ -7,7 +6,7 @@ import { RAIN_TEST_RAMP, type Losses, type RainTest } from '../sim/useRainTest';
 
 const FT = 3.280839895;
 
-export default function RainTestPanel({ test, map }: { test: RainTest; map: MlMap | null }) {
+export default function RainTestPanel({ test, focus }: { test: RainTest; focus: (lng:number, lat:number, zoom:number)=>void }) {
   const busy = test.status === 'loading' || test.status === 'running';
   const s = test.stats;
   const done = test.status === 'done';
@@ -159,7 +158,7 @@ export default function RainTestPanel({ test, map }: { test: RainTest; map: MlMa
                       {nf(p.volume, 0)} m³ · up to {nf(p.maxDepth * FT, 1)} ft · {nf(p.areaKm2 * 100, 2)} ha
                     </span>
                     <button type="button" className="text-sky-700 underline underline-offset-2 hover:text-sky-900"
-                      onClick={() => map?.flyTo({ center: [p.lng, p.lat], zoom: 16, duration: 800 })}>
+                      onClick={() => focus(p.lng, p.lat, 16)}>
                       Show
                     </button>
                   </li>

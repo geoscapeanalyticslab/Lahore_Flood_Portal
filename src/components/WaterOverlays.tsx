@@ -1,5 +1,4 @@
-import { useEffect, useRef } from 'react';
-import type { Map as MlMap } from 'maplibre-gl';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 
 const reducedMotion = () =>
   typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -15,14 +14,14 @@ export function AreaRain({
   rateMmH,
   enabled,
 }: {
-  map: MlMap | null;
+  map: { project: (point:[number,number])=>{x:number;y:number} } | null;
   ring: [number, number][];
   rateMmH: number;
   enabled: boolean;
 }) {
   const ref = useRef<HTMLCanvasElement | null>(null);
   const live = useRef({ ring, rateMmH });
-  live.current = { ring, rateMmH };
+  useLayoutEffect(() => {live.current = { ring, rateMmH };});
 
   useEffect(() => {
     const canvas = ref.current;
@@ -34,7 +33,10 @@ export function AreaRain({
     const drops: Drop[] = [];
     let raf = 0;
 
-    const frame = () => {
+    let previous = performance.now();
+    const frame = (now:number) => {
+      const frames = Math.min(3,(now-previous)*.06);
+      previous = now;
       const parent = canvas.parentElement;
       const w = parent?.clientWidth ?? 0;
       const h = parent?.clientHeight ?? 0;
@@ -72,8 +74,8 @@ export function AreaRain({
           ctx.lineCap = 'round';
           ctx.lineWidth = 1;
           for (const d of drops) {
-            d.y += d.v;
-            d.x += d.v * 0.18;
+            d.y += d.v * frames;
+            d.x += d.v * frames * 0.18;
             if (d.y > 1 || d.x > 1.1) Object.assign(d, newDrop(true));
             const X = x0 + d.x * bw;
             const Y = y0 + d.y * bh;

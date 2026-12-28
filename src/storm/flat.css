@@ -1,0 +1,16 @@
+.flat-lahore.leaflet-container { z-index:0; background:#e5ebf0; font-family:inherit; }
+.flat-lahore.drawing { cursor:crosshair; }
+.flat-lahore .flood-raster { position:absolute; left:0; top:0; max-width:none; transform-origin:0 0; opacity:.95; }
+.flat-lahore .leaflet-control-attribution { max-width:70vw; font-size:10px; color:#435265; }
+.flat-lahore .leaflet-control-zoom { border:0; border-radius:8px; overflow:hidden; box-shadow:0 1px 6px #122c4336; }
+.flat-lahore .leaflet-control-zoom a { color:#20354b; width:30px; height:30px; line-height:30px; }
+.flat-lahore .leaflet-control-scale-line { color:#20354b; font-size:10px; border:solid #52697e; border-width:0 1px 2px; }
+.flat-lahore .leaflet-tooltip { color:#18334c; padding:2px 5px; font-size:11px; font-weight:600; }
+.flat-pin .fis-marker { display:grid; place-items:center; }
+
+@media (max-width:600px) {
+  .flat-lahore .leaflet-control-attribution { font-size:9px; line-height:1.15; }
+  .flat-lahore .flat-pin .fis-bubble { height:29px; width:29px; font-size:11px; }
+  .flat-lahore .flat-pin .fis-bubble small { font-size:8px; }
+  .flat-lahore .flat-pin .fis-marker { height:100%; }
+}

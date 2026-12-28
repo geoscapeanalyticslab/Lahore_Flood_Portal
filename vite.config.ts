@@ -19,6 +19,7 @@ export default defineConfig({
         manualChunks: (id: string) => {
           if (id.includes('maplibre-gl')) return 'maplibre';
           if (id.includes('echarts')) return 'echarts';
+          if (id.includes('/leaflet/')) return 'leaflet';
           if (id.includes('node_modules')) return 'vendor';
           return undefined;
         },

@@ -37,7 +37,8 @@ function verdict(kind: PlaceKind, d: number): string {
     if (d < 3) return 'Ground floor deep under water';
     return 'Water reaching the first floor';
   }
-  if (d < 0.15) return 'Ankle deep';
+  if (d < 0.07) return 'Below ankle height';
+  if (d < 0.15) return 'Around ankle height';
   if (d < 0.5) return 'Up to the knees';
   if (d < 0.85) return 'Up to the thighs';
   if (d < 1.1) return 'Up to the waist';

@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { LocalInertial } from '../../src/sim/localInertial';
 import { STORMS } from '../citysim/storms.mjs';
-import { modelGrid, rasterizeFile, loadTerrain, hazardClass, depthCode, writeRaw, writePng, useUnits, unitsLoc, writeAreas } from '../citysim/run';
+import { modelGrid, rasterizeFile, loadTerrain, hazardClass, depthCode, writeRaw, writePng, useUnits as initialiseUnits, unitsLoc, writeAreas } from '../citysim/run';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const TILE = 256;
@@ -150,7 +150,7 @@ function main() {
   const inflowCells = Int32Array.from(inflow);
   console.log('grid', g.nx, g.ny, 'channel cells', channel.reduce((a, b) => a + b, 0), 'inflow cells', inflowCells.length);
 
-  useUnits(z, N);
+  initialiseUnits(z, N);
   const list = STORMS.filter((s) => s.group === 'river' && (which === 'all' || s.id === which));
   if (!list.length) throw new Error(`unknown river scenario ${which}`);
   const cellKm2 = (g.dx * g.dx) / 1e6;

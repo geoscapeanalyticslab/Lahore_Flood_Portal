@@ -22,7 +22,7 @@ const circle = (lon: number, lat: number, rKm: number): Feature<Polygon> => {
 };
 const EMPTY: FeatureCollection = { type: 'FeatureCollection', features: [] };
 
-interface Props {
+export interface Props {
   map: MlMap | null; data: FisData | null; show: Record<LayerKey, boolean>;
   plan: ScenarioPlan | null; t: number; selected: Selection; onSelect: (s: Selection) => void;
   forecastHours: number;
@@ -85,8 +85,14 @@ export default function FisLayers({ map, data, show, plan, t, selected, onSelect
       for (const id of ['fis-scn-fill', 'fis-scn-line', 'fis-avoid']) if (map.getLayer(id)) map.moveLayer(id);
     };
     apply();
-    const iv = window.setInterval(apply, 2000);
-    return () => window.clearInterval(iv);
+    // Re-order only when a newly added water layer changes the stack.
+    let water = !!map.getLayer('water');
+    const check = () => {
+      const next = !!map.getLayer('water');
+      if (water !== next) { water = next; apply(); }
+    };
+    map.on('styledata', check);
+    return () => { map.off('styledata', check); };
   }, [map, show.zones, show.ucs, show.scenario, show.avoid, active, ver]);
 
   // scenario area, affected UCs, roads to avoid
@@ -117,32 +123,7 @@ export default function FisLayers({ map, data, show, plan, t, selected, onSelect
   }, [map, selected, ver]);
 
   /* ---- point markers ---- */
-  type Pt = { key: string; layer: LayerKey; kind: Selection extends null ? never : NonNullable<Selection>['kind']; id: string; lon: number; lat: number; html: string; anchor: 'center' | 'bottom'; title: string };
-  const depthKey = data ? data.demo.hotspots.map((h) => hotspotDepth(h, plan, t).toFixed(2)).join(',') : '';
-  const pts = useMemo<Pt[]>(() => {
-    if (!data) return [];
-    const d = data.demo;
-    const out: Pt[] = [];
-    const ic = (k: IconKind, size?: number) => iconHtml(k, size);
-    for (const p of d.pmd) {
-      const mm = sum(p.hourly_mm.slice(0, forecastHours));
-      const c = rainCat(mm);
-      out.push({ key: `pmd-${p.id}`, layer: 'forecast', kind: 'pmd', id: p.id, lon: p.lon + 0.0025, lat: p.lat - 0.0018, anchor: 'center', title: `${p.name}: ${mm.toFixed(0)} mm in ${forecastHours} h`,
-        html: `<div class="fis-bubble" style="background:${c.color}">${mm.toFixed(0)}<small>mm</small></div>` });
-    }
-    for (const h of d.hotspots) {
-      const dep = hotspotDepth(h, plan, t);
-      out.push({ key: `hs-${h.id}`, layer: 'hotspots', kind: 'hotspot', id: h.id, lon: h.lon, lat: h.lat, anchor: 'center', title: `${h.name}: ${dep.toFixed(2)} m`,
-        html: `<div class="fis-pin">${ic('hotspot', 22)}${dep >= 0.05 ? `<span class="fis-tag">${dep.toFixed(2)} m</span>` : ''}</div>` });
-    }
-    for (const s of d.rescue) out.push({ key: `r-${s.id}`, layer: 'rescue', kind: 'rescue', id: s.id, lon: s.lon, lat: s.lat, anchor: 'center', title: s.name, html: ic('rescue', 22) });
-    for (const s of d.wasa) out.push({ key: `w-${s.id}`, layer: 'wasa', kind: 'wasa', id: s.id, lon: s.lon, lat: s.lat, anchor: 'center', title: s.name, html: ic('wasa', 22) });
-    for (const s of d.shelters) out.push({ key: `s-${s.id}`, layer: 'shelters', kind: 'shelter', id: s.id, lon: s.lon, lat: s.lat, anchor: 'center', title: s.name, html: ic('shelter', 22) });
-    for (const s of d.incidents) out.push({ key: `i-${s.id}`, layer: 'incidents', kind: 'incident', id: s.id, lon: s.lon - 0.0022, lat: s.lat + 0.0016, anchor: 'center', title: s.type, html: ic('incident', 20) });
-    for (const c of d.cameras) out.push({ key: `c-${c.id}`, layer: 'cameras', kind: 'camera', id: c.id, lon: c.lon, lat: c.lat, anchor: 'bottom', title: `${c.name} (${c.status})`, html: ic(c.status === 'Online' ? 'camera' : 'camera-off', 34) });
-    return out;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, depthKey, forecastHours]);
+  const pts = useMapPoints(data, plan, t, forecastHours);
 
   const markers = useRef(new Map<string, { m: Marker; el: HTMLDivElement; html: string }>());
   useEffect(() => {
@@ -186,4 +167,36 @@ export default function FisLayers({ map, data, show, plan, t, selected, onSelect
   useEffect(() => () => { scn.current?.m.remove(); scn.current = null; }, [map]);
 
   return null;
+}
+
+/** Both renderers share marker locations, titles, measurement units and icons. */
+export function useMapPoints(data: FisData | null, plan: ScenarioPlan | null, t: number, forecastHours: number) {
+  type Pt = { key: string; layer: LayerKey; kind: Selection extends null ? never : NonNullable<Selection>['kind']; id: string; lon: number; lat: number; html: string; anchor: 'center' | 'bottom'; title: string };
+  const depthKey = data ? data.demo.hotspots.map((h) => hotspotDepth(h, plan, t).toFixed(2)).join(',') : '';
+  const pts = useMemo<Pt[]>(() => {
+    if (!data) return [];
+    const d = data.demo;
+    const out: Pt[] = [];
+    const ic = (k: IconKind, size?: number) => iconHtml(k, size);
+    for (const p of d.pmd) {
+      const mm = sum(p.hourly_mm.slice(0, forecastHours));
+      const c = rainCat(mm);
+      out.push({ key: `pmd-${p.id}`, layer: 'forecast', kind: 'pmd', id: p.id, lon: p.lon + 0.0025, lat: p.lat - 0.0018, anchor: 'center', title: `${p.name}: ${mm.toFixed(0)} mm in ${forecastHours} h`,
+        html: `<div class="fis-bubble" style="background:${c.color}">${mm.toFixed(0)}<small>mm</small></div>` });
+    }
+    for (const h of d.hotspots) {
+      const dep = hotspotDepth(h, plan, t);
+      out.push({ key: `hs-${h.id}`, layer: 'hotspots', kind: 'hotspot', id: h.id, lon: h.lon, lat: h.lat, anchor: 'center', title: `${h.name}: ${dep.toFixed(2)} m`,
+        html: `<div class="fis-pin">${ic('hotspot', 22)}${dep >= 0.05 ? `<span class="fis-tag">${dep.toFixed(2)} m</span>` : ''}</div>` });
+    }
+    for (const s of d.rescue) out.push({ key: `r-${s.id}`, layer: 'rescue', kind: 'rescue', id: s.id, lon: s.lon, lat: s.lat, anchor: 'center', title: s.name, html: ic('rescue', 22) });
+    for (const s of d.wasa) out.push({ key: `w-${s.id}`, layer: 'wasa', kind: 'wasa', id: s.id, lon: s.lon, lat: s.lat, anchor: 'center', title: s.name, html: ic('wasa', 22) });
+    for (const s of d.shelters) out.push({ key: `s-${s.id}`, layer: 'shelters', kind: 'shelter', id: s.id, lon: s.lon, lat: s.lat, anchor: 'center', title: s.name, html: ic('shelter', 22) });
+    for (const s of d.incidents) out.push({ key: `i-${s.id}`, layer: 'incidents', kind: 'incident', id: s.id, lon: s.lon - 0.0022, lat: s.lat + 0.0016, anchor: 'center', title: s.type, html: ic('incident', 20) });
+    for (const c of d.cameras) out.push({ key: `c-${c.id}`, layer: 'cameras', kind: 'camera', id: c.id, lon: c.lon, lat: c.lat, anchor: 'bottom', title: `${c.name} (${c.status})`, html: ic(c.status === 'Online' ? 'camera' : 'camera-off', 34) });
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, depthKey, forecastHours]);
+
+  return pts;
 }

@@ -1,10 +1,10 @@
 import ReactECharts from 'echarts-for-react';
 import type { EChartsOption } from 'echarts';
-import { useMemo } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { StormFrameStats, StormDef } from './frames';
 
 /** Rain intensity bars above, flooded area below, a red cursor at the current time. Click to jump. */
-export default function Timeline({
+export default memo(function Timeline({
   storm,
   frames,
   tMin,
@@ -72,8 +72,17 @@ export default function Timeline({
     };
   }, [storm, frames, tMin, total, tall, river]);
 
+  const host = useRef<HTMLDivElement>(null);
+  const [visible,setVisible] = useState(typeof IntersectionObserver === 'undefined');
+  useEffect(()=>{
+    if (!host.current || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(([entry])=>setVisible(entry.isIntersecting));
+    observer.observe(host.current);
+    return ()=>observer.disconnect();
+  },[]);
   return (
-    <ReactECharts
+    <div ref={host} style={{height:tall?345:122}}>
+    {visible && <ReactECharts
       option={option}
       notMerge
       style={{ height: tall ? 345 : 122, width: '100%', cursor: 'pointer' }}
@@ -90,6 +99,7 @@ export default function Timeline({
           if (pt && Number.isFinite(pt[0])) onSeek(Math.max(0, Math.min(total, pt[0])));
         });
       }}
-    />
+    />}
+    </div>
   );
-}
+});

@@ -52,7 +52,7 @@ vi.mock('maplibre-gl', () => {
     getZoom() { return 10; }
     moveLayer() {}
     getCanvas() {
-      return { style: {}, toDataURL: () => 'data:,' };
+      return document.createElement('canvas');
     }
   }
   class FakeBounds {

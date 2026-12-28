@@ -58,7 +58,7 @@ export default function Landing({ onOpen }: { onOpen: (tab: FisTab, run?: boolea
       <div className="fis-landing-left">
         <div className="flex items-center gap-2"><span className="fis-logo">≋</span><span className="text-[15px] font-semibold text-white">Flood Intelligence <span className="text-teal-300">System</span></span><span className="fis-demo">Demo Data</span></div>
         <h1 className="mt-10 text-[44px] font-bold leading-[1.05] text-white">Lahore<br /><span className="text-teal-300">Flood Simulations</span></h1>
-        <p className="mt-3 max-w-md text-[15px] text-slate-300">Explore rainfall, Ravi bank breaches and rescue routes on a 3D map of Lahore.</p>
+        <p className="mt-3 max-w-md text-[15px] text-slate-300">Explore rainfall, Ravi bank breaches and rescue routes on an interactive map of Lahore.</p>
         <p className="mt-8 text-[11px] font-semibold uppercase tracking-[.16em] text-teal-300">What do you want to see?</p>
         <div className="mt-3 grid max-w-xl grid-cols-2 gap-3">
           {cards.map(([k, t, s, e, run]) => (

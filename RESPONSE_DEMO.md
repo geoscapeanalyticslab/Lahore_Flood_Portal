@@ -90,3 +90,23 @@ report adds barricades to synthetic views covering that point. The rescue panel
 can also reconstruct a report or a sampled wet point on the direct route even
 when no fixed camera covers it. These scenes cannot confirm the hazard or the
 condition of an alternative route. No graphics are composited on external feeds.
+
+## Using the map without WebGL 2
+
+The portal switches to a north-up 2D map if WebGL 2 cannot start or the
+graphics context is lost. Open the portal with `?map=2d` to bypass 3D on
+a slower device. Map options also offers **Switch to 2D** for the current
+session. Reload the normal URL to try 3D again.
+
+Both modes use the same Web Mercator storm grids, depth and hazard thresholds,
+and local rain and breach solver. The 2D view draws the district, generalised
+WorldCover built-up areas, waterways, and OSM roads from the portal. The
+traffic preparation step builds the road overview and junction tiles. Street
+and satellite backgrounds need an external tile connection. The 2D view omits
+3D structures, animated traffic, trains, individual agents and street photos.
+
+City playback holds up to six decoded storm frames and two peak grids in
+its caches. The simulation clock waits for the two frames needed for a blend.
+If a download fails, click **Retry**. Pause before checking a demonstration
+route. Rain streaks, surface highlights and road widths are illustrative.
+This remains an uncalibrated demonstration for training only.

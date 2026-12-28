@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Map as MlMap, Marker, Popup, addProtocol, type StyleSpecification, type GeoJSONSource } from 'maplibre-gl';
 import { Protocol } from 'pmtiles';
 import type { FeatureCollection } from 'geojson';
@@ -84,13 +84,13 @@ const winPattern = () => {
 };
 const GREENS = ['#547049', '#73905c', '#3c6449', '#829a58'];
 
-const BASE = {
+export const BASE = {
   // Google-Maps-like street map (colour roads, parks, water, names). Google's own map tiles
   // can't be used in a website without a Google Maps API key, so this is Esri's key-free equivalent.
   light: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'],
   satellite: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
 };
-const BASE_ATTR = {
+export const BASE_ATTR = {
   light: 'Esri, HERE, Garmin, USGS, NGA, © OpenStreetMap contributors',
   satellite: 'Esri, Maxar, Earthstar Geographics',
 };
@@ -143,6 +143,7 @@ export interface StormMapProps {
   /** screen space covered by the floating panels, so the map centres in what is visible */
   padding?: { top: number; bottom: number; left: number; right: number };
   onMap?: (m: MlMap | null) => void;
+  onUnavailable: () => void;
 }
 
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -181,10 +182,10 @@ async function showPhoto(m: MlMap, at: [number, number], token: string, d = 0.00
 export default function StormMap(p: StormMapProps) {
   const el = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MlMap | null>(null);
-  const [mapUnavailable, setMapUnavailable] = useState(false);
+  const filesPresent = useRef(new Map<string,Promise<boolean>>());
   const [ready, setReady] = useState(false);
   const live = useRef(p);
-  live.current = p;
+  useLayoutEffect(() => { live.current = p; });
 
   /* ---- create the map once ---- */
   useEffect(() => {
@@ -242,23 +243,31 @@ export default function StormMap(p: StormMapProps) {
         pitch: 0,
         maxPitch: 80,
         attributionControl: { compact: true },
-        canvasContextAttributes: { preserveDrawingBuffer: true },
+        canvasContextAttributes: { preserveDrawingBuffer: false },
         // a lighter pixel load keeps dragging smooth on ordinary laptops
-        pixelRatio: Math.min(window.devicePixelRatio || 1, p.lowPower ? 1 : 1.5),
+        pixelRatio: Math.min(window.devicePixelRatio || 1, live.current.lowPower ? 1 : 1.5),
         fadeDuration: 0,
       });
     } catch (error) {
       if (!(error instanceof Error) || !/GPUInitialization|WebGL/i.test(error.name + error.message)) throw error;
-      setMapUnavailable(true);
+      live.current.onUnavailable();
       return;
     }
     mapRef.current = m;
+    // A driver reset can also happen after startup. Keep the current scenario
+    // and viewport, and let React release the old map and all its listeners.
+    const lost = () => live.current.onUnavailable();
+    const surface = m.getCanvas();
+    surface.addEventListener('webglcontextlost', lost);
+    const resize = new ResizeObserver(() => m.resize());
+    resize.observe(el.current);
     (window as unknown as { __lfsaStormMap?: MlMap }).__lfsaStormMap = m; // for debugging in the console
     m.on('load', () => {
       // keep the credits folded into the (i) button so they don't cover the map
       el.current?.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
       // the world with Lahore District cut out: hides every place outside the district
       void fetch(asset('data/boundary/lahore_district.geojson')).then((r) => r.json()).then((gj: FeatureCollection) => {
+        if (mapRef.current !== m) return;
         const g0 = gj.features[0].geometry as { type: string; coordinates: number[][][] | number[][][][] };
         const holes = g0.type === 'Polygon' ? [(g0.coordinates as number[][][])[0]] : (g0.coordinates as number[][][][]).map((p) => p[0]);
         DISTRICT_RINGS = holes as [number, number][][];
@@ -307,7 +316,10 @@ export default function StormMap(p: StormMapProps) {
       }
     });
     return () => {
+      surface.removeEventListener('webglcontextlost', lost);
+      resize.disconnect();
       live.current.onMap?.(null);
+      delete (window as unknown as { __lfsaStormMap?: MlMap }).__lfsaStormMap;
       m.remove();
       mapRef.current = null;
     };
@@ -331,10 +343,11 @@ export default function StormMap(p: StormMapProps) {
   useEffect(() => {
     const m = mapRef.current;
     if (!m || !ready) return;
+    m.setPixelRatio(Math.min(window.devicePixelRatio || 1, p.lowPower ? 1 : 1.5));
     m.setLayoutProperty('hill', 'visibility', p.ground ? 'visible' : 'none');
     // true vertical scale: the ground is never exaggerated
-    m.setTerrain(p.terrain3d ? { source: 'demT', exaggeration: 1 } : null);
-  }, [p.ground, p.terrain3d, ready]);
+    m.setTerrain(p.terrain3d && !p.lowPower ? { source: 'demT', exaggeration: 1 } : null);
+  }, [p.ground, p.terrain3d, p.lowPower, ready]);
 
   /* ---- water canvas ---- */
   useEffect(() => {
@@ -367,14 +380,18 @@ export default function StormMap(p: StormMapProps) {
     const m = mapRef.current;
     if (!m || !ready) return;
     const root = new URL(import.meta.env.BASE_URL, window.location.href).href;
-    const exists = async (file: string) => {
-      try {
-        const r = await fetch(asset(file), { method: 'HEAD' });
-        return r.ok;
-      } catch {
-        return false;
-      }
+    const exists = (file: string) => {
+      const known = filesPresent.current.get(file);
+      if (known) return known;
+      const check = fetch(asset(file),{method:'HEAD'}).then(r=>r.ok).catch(()=>false);
+      filesPresent.current.set(file,check);
+      void check.then(ok=>{if(!ok) filesPresent.current.delete(file);});
+      return check;
     };
+    // Probe optional assets concurrently instead of serialising a round trip
+    // per layer. Add the layers in the same deterministic stacking order.
+    const files = ['buildings','roofx','trees','roads','bridges','parks','greens'];
+    const available = new Map(files.map(name => [name, exists('data/storm_layers/3d/'+name+'.pmtiles')]));
     let cancelled = false;
     void (async () => {
       if (!m.getSource('natwater') && (await exists('data/storm_layers/natural_water.geojson')) && !cancelled) {
@@ -385,11 +402,13 @@ export default function StormMap(p: StormMapProps) {
           paint: { 'line-color': '#2f8f9e', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, ['match', ['get', 'kind'], 'river', 2.5, 'canal', 1.6, 1], 15, ['match', ['get', 'kind'], 'river', 14, 'canal', 7, 3]], 'line-opacity': 0.95 },
         });
       }
+      if (cancelled) return;
       restack(m);
       const vis = live.current.naturalWater ? 'visible' : 'none';
       for (const id of ['natwater-fill', 'natwater-line']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', vis);
 
-      if (!m.getSource('bld') && (await exists('data/storm_layers/3d/buildings.pmtiles')) && !cancelled) {
+      if (cancelled) return;
+      if (!m.getSource('bld') && (await available.get('buildings')) && !cancelled) {
         m.addSource('bld', { type: 'vector', url: `pmtiles://${root}data/storm_layers/3d/buildings.pmtiles`, attribution: 'Buildings: Overture Maps (Google Open Buildings, Microsoft, OpenStreetMap)' });
         const pick = (pal: string[]) => ['match', ['get', 'c'], 0, pal[0], 1, pal[1], 2, pal[2], 3, pal[3], pal[4]];
         const roof = pick(ROOFS);
@@ -439,7 +458,8 @@ export default function StormMap(p: StormMapProps) {
           },
         } as never, 'district-line');
       }
-      if (!m.getSource('roofx') && (await exists('data/storm_layers/3d/roofx.pmtiles')) && !cancelled) {
+      if (cancelled) return;
+      if (!m.getSource('roofx') && (await available.get('roofx')) && !cancelled) {
         // Lahore roof-tops: stair rooms (mumty) and water tanks — placed by a rule, not mapped
         m.addSource('roofx', { type: 'vector', url: `pmtiles://${root}data/storm_layers/3d/roofx.pmtiles` });
         m.addLayer({
@@ -450,7 +470,8 @@ export default function StormMap(p: StormMapProps) {
           },
         } as never, 'district-line');
       }
-      if (!m.getSource('trees') && (await exists('data/storm_layers/3d/trees.pmtiles')) && !cancelled) {
+      if (cancelled) return;
+      if (!m.getSource('trees') && (await available.get('trees')) && !cancelled) {
         m.addSource('trees', { type: 'vector', url: `pmtiles://${root}data/storm_layers/3d/trees.pmtiles`, attribution: 'Trees: ESA WorldCover 2021, OpenStreetMap' });
         const green = ['match', ['get', 'g'], 0, GREENS[0], 1, GREENS[1], 2, GREENS[2], GREENS[3]];
         const fade = ['interpolate', ['linear'], ['zoom'], 14, 0, 14.6, 1];
@@ -465,7 +486,8 @@ export default function StormMap(p: StormMapProps) {
           paint: { 'fill-extrusion-color': ['match', ['get', 'p'], 'w', '#5b3a1e', '#6e4a2a'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 't'], 'fill-extrusion-opacity': 1, 'fill-extrusion-vertical-gradient': true },
         } as never, 'district-line');
       }
-      if (!m.getSource('roads') && (await exists('data/storm_layers/3d/roads.pmtiles')) && !cancelled) {
+      if (cancelled) return;
+      if (!m.getSource('roads') && (await available.get('roads')) && !cancelled) {
         m.addSource('roads', { type: 'vector', url: `pmtiles://${root}data/storm_layers/3d/roads.pmtiles` });
         // Roads: clean white lines in the district view; close up they become real-width asphalt
         // with a light kerb, white lane markings and darker underpasses (Sheffield-style).
@@ -491,7 +513,8 @@ export default function StormMap(p: StormMapProps) {
         // invisible: only there so road geometry can be read for the people & vehicles layer
         m.addLayer({ id: 'roads-q', type: 'line', source: 'roads', 'source-layer': 'roads', minzoom: 14, paint: { 'line-opacity': 0 } });
       }
-      if (!m.getSource('bridges') && (await exists('data/storm_layers/3d/bridges.pmtiles')) && !cancelled) {
+      if (cancelled) return;
+      if (!m.getSource('bridges') && (await available.get('bridges')) && !cancelled) {
         // flyovers and bridges (OSM bridge=yes): concrete decks with an asphalt top, railings and piers
         m.addSource('bridges', { type: 'vector', url: `pmtiles://${root}data/storm_layers/3d/bridges.pmtiles`, attribution: 'Roads and bridges: OpenStreetMap' });
         const bl = (id: string, k: string, color: string, base: unknown, top: unknown, minzoom = 14) =>
@@ -510,14 +533,17 @@ export default function StormMap(p: StormMapProps) {
             m.setFilter(id, (f0 ? ['all', f0, nb] : nb) as never);
           }
       }
-      if (!m.getSource('parks') && (await exists('data/storm_layers/3d/parks.pmtiles')) && !cancelled) {
+      if (cancelled) return;
+      if (!m.getSource('parks') && (await available.get('parks')) && !cancelled) {
         m.addSource('parks', { type: 'vector', url: `pmtiles://${root}data/storm_layers/3d/parks.pmtiles`, attribution: 'Parks: OpenStreetMap' });
         m.addLayer({ id: 'parks', type: 'fill', source: 'parks', 'source-layer': 'parks', paint: { 'fill-color': '#bfe39a', 'fill-opacity': 0.9 } });
       }
-      if (!m.getSource('greens') && (await exists('data/storm_layers/3d/greens.pmtiles')) && !cancelled) {
+      if (cancelled) return;
+      if (!m.getSource('greens') && (await available.get('greens')) && !cancelled) {
         m.addSource('greens', { type: 'vector', url: `pmtiles://${root}data/storm_layers/3d/greens.pmtiles`, attribution: 'Green cover: ESA WorldCover 2021' });
         m.addLayer({ id: 'greens', type: 'fill', source: 'greens', 'source-layer': 'greens', paint: { 'fill-color': '#d3ebb5', 'fill-opacity': 0.9 } });
       }
+      if (cancelled) return;
       const styled = live.current.basemap === 'styled' ? 'visible' : 'none';
       for (const id of ['greens', 'parks', 'roads-case', 'roads-line', 'roads-centre', 'roads-edge-l', 'roads-edge-r']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', styled);
       for (const id of ['bridge-piers', 'bridge-deck', 'bridge-top', 'bridge-rail', 'bridge-edge']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', live.current.buildings ? 'visible' : 'none');
@@ -581,7 +607,7 @@ export default function StormMap(p: StormMapProps) {
   useEffect(() => {
     const m = mapRef.current;
     if (!m || !ready || !p.camera) return;
-    m.flyTo({ ...p.camera, duration: p.camera.duration ?? (p.lowPower ? 400 : 1000), essential: false });
+    m.flyTo({ ...p.camera, duration: p.camera.duration ?? (live.current.lowPower ? 400 : 1000), essential: false });
   }, [p.camera, ready]);
 
   /* ---- labels ---- */
@@ -617,17 +643,16 @@ export default function StormMap(p: StormMapProps) {
     }
   }, [p.labels, ready]);
 
-  const pauseTimer = useRef(0);
   /* ---- upload the canvas when its pixels change ---- */
   useEffect(() => {
     const m = mapRef.current;
     if (!m || !ready) return;
     const src = m.getSource('water') as unknown as { play?: () => void; pause?: () => void } | undefined;
     if (src?.play && src.pause) {
-      // upload for a short moment after each change, then stop re-uploading the texture
+      // MapLibre 6 pause() prepares the current pixels synchronously. Leaving
+      // this playing makes the GPU upload 16 MB every display refresh.
       src.play();
-      window.clearTimeout(pauseTimer.current);
-      pauseTimer.current = window.setTimeout(() => src.pause?.(), 350);
+      src.pause();
     }
     // In 3D (terrain on) MapLibre caches the ground layers as textures and only redraws them
     // when a source's revision changes; a canvas source never changes it, so bump it here.
@@ -639,7 +664,7 @@ export default function StormMap(p: StormMapProps) {
       /* older/newer MapLibre: falls back to redrawing when the camera moves */
     }
     m.triggerRepaint();
-  }, [p.canvasVersion, ready]);
+  }, [p.canvas, p.canvasVersion, ready]);
 
   /* ---- keep the map centred in the space the panels leave free ---- */
   useEffect(() => {
@@ -671,14 +696,5 @@ export default function StormMap(p: StormMapProps) {
     restack(m);
   }, [p.shapes, ready]);
 
-  if (mapUnavailable) return (
-    <div role="status" className="absolute inset-0 grid place-items-center bg-slate-900 px-5 text-center">
-      <div className="max-w-xs rounded-lg border border-slate-600 bg-slate-800 p-4 text-sm text-slate-200">
-        <strong className="text-white">Map unavailable</strong>
-        <p className="mt-2">The interactive map needs WebGL 2. Enable graphics acceleration or try a supported browser.</p>
-        <p className="mt-2 text-teal-300">Open Cameras to explore the simulated feeds.</p>
-      </div>
-    </div>
-  );
   return <div ref={el} className="absolute inset-0" />;
 }

@@ -61,6 +61,16 @@ function path(graph:Map<string,Link[]>,start:string,end:string,avoid:boolean){
   return null;
 }
 
+export function roadPoints(e:Road) {
+  let x=e[0],y=e[1];
+  const points:Point[]=[[x/1e6,y/1e6]];
+  for(let i=0;i<e[9].length;i+=2){
+    x+=e[9][i];y+=e[9][i+1];points.push([x/1e6,y/1e6]);
+  }
+  points.push([e[2]/1e6,e[3]/1e6]);
+  return points;
+}
+
 export async function assess(raw:Road[],a:Point,b:Point,damage:Point[],sample:Sample,signal:AbortSignal){
   const graph=new Map<string,Link[]>(), blocked:Link[]=[];
   const snap=[a,b].map(p=>({p,id:'',dist:125}));
@@ -76,12 +86,7 @@ export async function assess(raw:Road[],a:Point,b:Point,damage:Point[],sample:Sa
       await new Promise(resolve=>setTimeout(resolve,0));
       signal.throwIfAborted(); batch=performance.now();
     }
-    let x=e[0],y=e[1];
-    const points:Point[]=[[x/1e6,y/1e6]];
-    for(let i=0;i<e[9].length;i+=2){
-      x+=e[9][i];y+=e[9][i+1];points.push([x/1e6,y/1e6]);
-    }
-    points.push([e[2]/1e6,e[3]/1e6]);
+    const points = roadPoints(e);
     for(const p of [points[0],points.at(-1)!]) for(const s of snap){
       const dist=metres(p,s.p);
       if(dist<s.dist){s.dist=dist;s.id=p.join(',');}

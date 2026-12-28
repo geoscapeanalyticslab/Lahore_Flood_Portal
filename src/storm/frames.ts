@@ -8,6 +8,8 @@
  * smooth at any speed.
  */
 import { asset } from '../lib/data';
+import { unpack, type Frame } from './framePixels';
+export type { Frame } from './framePixels';
 
 export interface StormFrameStats {
   t_min: number;
@@ -63,13 +65,6 @@ export interface StormStats {
   frames: StormFrameStats[];
 }
 
-export interface Frame {
-  depthCm: Uint16Array;
-  speed: Uint8Array; // 2 cm/s steps
-  /** bounding box of wet cells */
-  box: [number, number, number, number];
-}
-
 export type PaintMode = 'depth' | 'hazard';
 
 /** ARR 2019 hazard classes (Book 6, Ch 7) */
@@ -117,44 +112,79 @@ const DEPTH_LUT = (() => {
   return lut;
 })();
 
-const cache = new Map<string, Promise<Frame>>();
+let decoder: Worker | null | undefined;
+let sequence = 0;
+const pending = new Map<number,(frame?: Frame)=>void>();
 
-function decode(img: HTMLImageElement): Frame {
-  const c = document.createElement('canvas');
-  c.width = img.naturalWidth;
-  c.height = img.naturalHeight;
-  const ctx = c.getContext('2d', { willReadFrequently: true })!;
-  ctx.drawImage(img, 0, 0);
-  const p = ctx.getImageData(0, 0, c.width, c.height).data;
-  const n = c.width * c.height;
-  const depthCm = new Uint16Array(n);
-  const speed = new Uint8Array(n);
-  let i0 = c.width, i1 = -1, j0 = c.height, j1 = -1;
-  for (let k = 0, o = 0; k < n; k++, o += 4) {
-    const code = p[o];
-    if (code === 0) continue;
-    depthCm[k] = code <= 200 ? code : 200 + (code - 200) * 10;
-    speed[k] = p[o + 1];
-    const j = (k / c.width) | 0, i = k - j * c.width;
-    if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j;
+async function decode(blob:Blob, peak:boolean):Promise<Frame> {
+  if (decoder === undefined && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined') {
+    try {
+      decoder = new Worker(new URL('./frameWorker.ts',import.meta.url),{type:'module'});
+      decoder.onmessage = ({data:{id,frame}}) => {
+        pending.get(id)?.(frame);
+        pending.delete(id);
+      };
+      decoder.onerror = () => {
+        decoder?.terminate();
+        decoder = null;
+        pending.forEach(f=>f());
+        pending.clear();
+      };
+    } catch { decoder = null; }
   }
-  return { depthCm, speed, box: [i0, j0, i1, j1] };
+  if (decoder) {
+    const worker = decoder;
+    const frame = await new Promise<Frame|undefined>(resolve=>{
+      const id = ++sequence;
+      pending.set(id,resolve);
+      worker.postMessage({id,blob,peak});
+    });
+    if (frame) return frame;
+  }
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth;
+    c.height = img.naturalHeight;
+    const ctx = c.getContext('2d',{willReadFrequently:true})!;
+    ctx.drawImage(img,0,0);
+    return unpack(ctx.getImageData(0,0,c.width,c.height),peak);
+  } finally { URL.revokeObjectURL(url); }
 }
 
-export function loadFrame(stormId: string, f: number): Promise<Frame> {
-  const key = `${stormId}/${f}`;
-  if (!cache.has(key)) {
-    cache.set(
-      key,
-      new Promise((resolve, reject) => {
-        const img = new Image();
-        img.onload = () => resolve(decode(img));
-        img.onerror = () => { cache.delete(key); reject(new Error(`frame ${key} missing`)); };
-        img.src = asset(`data/storms/${stormId}/f${String(f).padStart(3, '0')}.png?b=${typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'dev'}`);
-      }),
-    );
-  }
-  return cache.get(key)!;
+/** LRU with shared pending requests. Failed downloads remain retryable. */
+export function frameCache<T>(limit:number) {
+  const entries = new Map<string, Promise<T>>();
+  return (key:string, load:()=>Promise<T>) => {
+    const value = entries.get(key) ?? load().catch(error=>{
+      if (entries.get(key) === value) entries.delete(key);
+      throw error;
+    });
+    entries.delete(key);
+    entries.set(key,value);
+    if (entries.size > limit) entries.delete(entries.keys().next().value!);
+    return value;
+  };
+}
+const cache = frameCache<Frame>(6);
+const maxCache = frameCache<Uint16Array>(2);
+
+async function download(key:string, peak=false) {
+  const build = typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'dev';
+  const response = await fetch(asset('data/storms/'+key+'.png?b='+build));
+  if (!response.ok) throw Error('Missing storm data for '+key);
+  return decode(await response.blob(),peak);
+}
+
+export function loadFrame(stormId:string, f:number) {
+  const key = stormId+'/f'+String(f).padStart(3,'0');
+  return cache(key,()=>download(key));
+}
+export function loadMaxDepth(stormId:string) {
+  return maxCache(stormId, async ()=>(await download(stormId+'/max',true)).depthCm);
 }
 
 /**
@@ -169,74 +199,54 @@ export function paint(
   mode: PaintMode,
   flow: boolean,
   phase: number,
+  detail = true,
 ) {
   const d = out.data;
   const nx = out.width;
-  const i0 = Math.min(a.box[0], b.box[0]), j0 = Math.min(a.box[1], b.box[1]);
-  const i1 = Math.max(a.box[2], b.box[2]), j1 = Math.max(a.box[3], b.box[3]);
+  // Sorted union of visible cells, without building a temporary array.
   d.fill(0);
-  if (i1 < i0) return;
-  for (let j = j0; j <= j1; j++) {
-    for (let i = i0, k = j * nx + i0; i <= i1; i++, k++) {
-      const cm = a.depthCm[k] + (b.depthCm[k] - a.depthCm[k]) * w;
-      if (cm < 3) continue;
-      const o = k * 4;
-      if (mode === 'hazard') {
-        const v = (a.speed[k] + (b.speed[k] - a.speed[k]) * w) / 50;
-        const hc = hazardClass(cm / 100, v);
-        if (!hc) continue;
-        const rgb = HAZ_RGB[hc - 1];
-        d[o] = rgb[0]; d[o + 1] = rgb[1]; d[o + 2] = rgb[2];
-        d[o + 3] = cm < 15 ? 140 : 220;
-        continue;
-      }
-      const li = Math.min(300, cm | 0) * 4;
-      let r = DEPTH_LUT[li], g = DEPTH_LUT[li + 1], bl = DEPTH_LUT[li + 2];
-      if (cm >= 15) {
-        // surface sheen: a faint, slowly moving glint on standing water (colour only —
-        // the wet area and the depth class never change)
-        const sheen = (Math.sin(i * 0.21 + j * 0.17 + phase * 0.6) + Math.sin(i * 0.13 - j * 0.23 - phase * 0.45)) * 7;
-        r = Math.min(255, Math.max(0, r + sheen)); g = Math.min(255, Math.max(0, g + sheen)); bl = Math.min(255, Math.max(0, bl + sheen));
-      }
-      if (flow) {
-        const v = (a.speed[k] + (b.speed[k] - a.speed[k]) * w) / 50; // m/s
-        if (v > 0.05) {
-          // moving water: travelling bright ripples, faster where the water is faster
-          const s = Math.sin(i * 0.9 + j * 0.7 - phase * (2 + v * 6)) * Math.sin(i * 0.35 - j * 0.55 + phase * 1.3);
-          const lift = Math.max(0, s) * Math.min(1, v * 1.5) * 90;
-          r = Math.min(255, r + lift); g = Math.min(255, g + lift); bl = Math.min(255, bl + lift * 0.6);
-        }
-      }
-      d[o] = r; d[o + 1] = g; d[o + 2] = bl; d[o + 3] = DEPTH_LUT[li + 3];
+  let left = 0, right = 0;
+  while (left < a.visible.length || right < b.visible.length) {
+    const ka = a.visible[left] ?? Infinity, kb = b.visible[right] ?? Infinity;
+    const k = Math.min(ka,kb);
+    if (ka === k) left++;
+    if (kb === k) right++;
+    const cm = a.depthCm[k] + (b.depthCm[k] - a.depthCm[k]) * w;
+    if (cm < 3) continue;
+    const o = k * 4;
+    if (mode === 'hazard') {
+      const v = (a.speed[k] + (b.speed[k] - a.speed[k]) * w) / 50;
+      const hc = hazardClass(cm / 100, v);
+      if (!hc) continue;
+      const rgb = HAZ_RGB[hc - 1];
+      d[o] = rgb[0]; d[o + 1] = rgb[1]; d[o + 2] = rgb[2];
+      d[o + 3] = cm < 15 ? 140 : 220;
+      continue;
     }
+    const li = Math.min(300, cm | 0) * 4;
+    let r = DEPTH_LUT[li], g = DEPTH_LUT[li + 1], bl = DEPTH_LUT[li + 2];
+    if (!detail) {
+      d[o] = r; d[o+1] = g; d[o+2] = bl; d[o+3] = DEPTH_LUT[li+3];
+      continue;
+    }
+    const j = (k / nx) | 0, i = k - j * nx;
+    if (cm >= 15 && flow) {
+      // surface sheen: a faint, slowly moving glint on standing water (colour only —
+      // the wet area and the depth class never change)
+      const sheen = (Math.sin(i * 0.21 + j * 0.17 + phase * 0.6) + Math.sin(i * 0.13 - j * 0.23 - phase * 0.45)) * 7;
+      r = Math.min(255, Math.max(0, r + sheen)); g = Math.min(255, Math.max(0, g + sheen)); bl = Math.min(255, Math.max(0, bl + sheen));
+    }
+    if (flow) {
+      const v = (a.speed[k] + (b.speed[k] - a.speed[k]) * w) / 50; // m/s
+      if (v > 0.05) {
+        // moving water: travelling bright ripples, faster where the water is faster
+        const s = Math.sin(i * 0.9 + j * 0.7 - phase * (2 + v * 6)) * Math.sin(i * 0.35 - j * 0.55 + phase * 1.3);
+        const lift = Math.max(0, s) * Math.min(1, v * 1.5) * 90;
+        r = Math.min(255, r + lift); g = Math.min(255, g + lift); bl = Math.min(255, bl + lift * 0.6);
+      }
+    }
+    d[o] = r; d[o + 1] = g; d[o + 2] = bl; d[o + 3] = DEPTH_LUT[li + 3];
   }
-}
-
-const maxCache = new Map<string, Promise<Uint16Array>>();
-/** Maximum depth (cm) over the whole run, per grid cell, from max.png. */
-export function loadMaxDepth(stormId: string): Promise<Uint16Array> {
-  if (!maxCache.has(stormId)) {
-    maxCache.set(stormId, new Promise((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => {
-        const c = document.createElement('canvas');
-        c.width = img.naturalWidth;
-        c.height = img.naturalHeight;
-        const ctx = c.getContext('2d', { willReadFrequently: true })!;
-        ctx.drawImage(img, 0, 0);
-        const p = ctx.getImageData(0, 0, c.width, c.height).data;
-        const out = new Uint16Array(c.width * c.height);
-        for (let k = 0, o = 0; k < out.length; k++, o += 4) {
-          const code = p[o];
-          out[k] = code === 0 ? 0 : code <= 200 ? code : 200 + (code - 200) * 10;
-        }
-        resolve(out);
-      };
-      img.onerror = () => { maxCache.delete(stormId); reject(new Error(`max depth for ${stormId} missing`)); };
-      img.src = asset(`data/storms/${stormId}/max.png?b=${typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'dev'}`);
-    }));
-  }
-  return maxCache.get(stormId)!;
 }
 
 /** Paint B − A of maximum depth: red where B is deeper, blue where A is deeper (≥ 5 cm difference). */

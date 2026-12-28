@@ -1,18 +1,18 @@
 import {useEffect,useState} from 'react';
 import type {Map as MlMap} from 'maplibre-gl';
-import type {Feature, LineString, Point as GeoPoint} from 'geojson';
+import type {Feature, FeatureCollection, LineString, Point as GeoPoint} from 'geojson';
 import {coverage} from "./coverage";
 import {assess,metres,roads,type Point,type Sample} from './routing';
 import type {Camera} from './data';
 
 type Result=Awaited<ReturnType<typeof assess>>;
 type Mode='Start'|'Destination'|'Damage';
-type Props={map:MlMap|null; sample:Sample; stamp:string; ready:boolean; cams:Camera[];
+type Props={map:MlMap|null; onFlatRoute?:(data: FeatureCollection|null)=>void; sample:Sample; stamp:string; ready:boolean; cams:Camera[];
   damage:Point[]; setDamage:React.Dispatch<React.SetStateAction<Point[]>>;
   inspect:(p:Point|null)=>void;
   checkCamera:(id:string)=>void; pickRef:{current:((p:Point)=>void)|null}};
 
-export default function RoutePanel({map,sample,stamp,ready,cams,checkCamera,pickRef,damage,setDamage,inspect}:Props){
+export default function RoutePanel({map,onFlatRoute,sample,stamp,ready,cams,checkCamera,pickRef,damage,setDamage,inspect}:Props){
   const [mode,setMode]=useState<Mode|null>(null);
   const [a,setA]=useState<Point>(),[b,setB]=useState<Point>();
 
@@ -39,7 +39,7 @@ export default function RoutePanel({map,sample,stamp,ready,cams,checkCamera,pick
     return ()=>controller.abort();
   },[a,b,damage,sample,stamp,ready,open]);
   useEffect(()=>{
-    if(!map||!open) return;
+    if(!open) return;
     const features:Feature<LineString|GeoPoint>[]=[];
     const line=(points:Point[],kind:string)=>features.push({type:'Feature',properties:{kind},geometry:{type:'LineString',coordinates:points}});
     const point=(coordinates:Point,kind:string)=>features.push({type:'Feature',properties:{kind},geometry:{type:'Point',coordinates}});
@@ -50,6 +50,10 @@ export default function RoutePanel({map,sample,stamp,ready,cams,checkCamera,pick
     }
     if(a)point(a,'start');if(b)point(b,'end');
     damage.forEach(p=>point(p,'damage'));
+    if(!map){
+      onFlatRoute?.({type:'FeatureCollection',features});
+      return ()=>onFlatRoute?.(null);
+    }
     map.addSource('response-path',{type:'geojson',data:{type:'FeatureCollection',features}});
     map.addLayer({id:'response-lines',type:'line',source:'response-path',filter:['==',['geometry-type'],'LineString'],
       paint:{'line-color':['match',['get','kind'],'route','#00f5ca','water','#ef244d','damage','#fb923c','#64748b'],
@@ -58,7 +62,7 @@ export default function RoutePanel({map,sample,stamp,ready,cams,checkCamera,pick
       paint:{'circle-color':['match',['get','kind'],'start','#0d9488','end','#2563eb','#fb923c'],'circle-radius':7,'circle-stroke-color':'white','circle-stroke-width':2}});
     return ()=>{if(!map.getSource('response-path'))return;
       map.removeLayer('response-points');map.removeLayer('response-lines');map.removeSource('response-path');};
-  },[map,open,result,a,b,damage,ready]);
+  },[map,onFlatRoute,open,result,a,b,damage,ready]);
   const report=damage.at(-1);
   const wet=ready?result?.direct?.links.find(l=>l.status==='water')?.wetPoint:undefined;
   const target=report??wet??b;

@@ -39,6 +39,9 @@ def q(v):
     return int(round(v * 1e6))
 
 
+# The lightweight map can draw arterials even without a tile provider.
+# Group by road name so the demonstration can highlight affected roads.
+arterials = defaultdict(list)
 ways = []
 for line in open(os.path.join(RAW, "osm_roads.geojsonseq"), encoding="utf8"):
     line = line.strip().lstrip("\x1e")
@@ -80,7 +83,20 @@ for line in open(os.path.join(RAW, "osm_roads.geojsonseq"), encoding="utf8"):
         lanes = int(float(str(p.get("lanes", "0")).split(";")[0]))
     except ValueError:
         lanes = 0
+    if CLS[hw] <= 3 and not tunnel:
+        line = shape(g)
+        if district.intersects(line):
+            simple = line.simplify(0.00012)
+            arterials[(min(CLS[hw], 2), p.get("name", ""))].append(
+                [[round(x, 5), round(y, 5)] for x, y in simple.coords])
     ways.append((pts, CLS[hw], oneway, level, max(0, min(lanes, 8)), tunnel))
+
+with open(os.path.join(OUT, "..", "arterials.geojson"), "w") as stream:
+    json.dump({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"class": cls, "name": name},
+         "geometry": {"type": "MultiLineString", "coordinates": lines}}
+        for (cls, name), lines in arterials.items()
+    ]}, stream, separators=(",", ":"))
 
 # a node is a junction if more than one way uses it, or a way passes it twice
 use = defaultdict(int)

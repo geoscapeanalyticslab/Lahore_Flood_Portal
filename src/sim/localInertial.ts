@@ -241,7 +241,8 @@ export class LocalInertial {
       if (hf <= 1e-4) return 0;
       const s = (eb - ea) / dx;
       const nn = mg ? 0.5 * (mg[a] + mg[b]) : 0;
-      return (q - gdt * hf * s) / (1 + (gdt * (mg ? nn * nn : n2) * Math.abs(q)) / Math.pow(hf, 7 / 3));
+      // hf^(7/3) = hf² ∛hf. This face calculation dominates wet runs.
+      return (q - gdt * hf * s) / (1 + (gdt * (mg ? nn * nn : n2) * Math.abs(q)) / (hf * hf * Math.cbrt(hf)));
     };
     const edge = (k: number) => {
       // free outflow at the boundary, Manning normal depth on a gentle slope
@@ -275,6 +276,7 @@ export class LocalInertial {
     if (J1 === ny - 1) for (let i = I0; i <= I1; i++) qy[ny * nx + i] = edge((ny - 1) * nx + i);
 
     /* ---- 2. limiter: never take more water out of a cell than it holds ---- */
+    let needsLimiter = false;
     for (let j = J0; j <= J1; j++) {
       for (let i = I0; i <= I1; i++) {
         const k = j * nx + i;
@@ -283,23 +285,27 @@ export class LocalInertial {
         const u = qy[j * nx + i];
         const d = qy[(j + 1) * nx + i];
         out[k] = (Math.max(0, -l) + Math.max(0, r) + Math.max(0, -u) + Math.max(0, d)) * dt / dx;
+        if (out[k] > h[k]) needsLimiter = true;
       }
     }
-    const scale = (k: number) => (out[k] > h[k] && out[k] > 0 ? h[k] / out[k] : 1);
-    for (let j = J0; j <= J1; j++) {
-      for (let i = I0; i <= I1 + 1; i++) {
-        const f = j * (nx + 1) + i;
-        const q = qx[f];
-        if (q > 0 && i - 1 >= I0) qx[f] = q * scale(j * nx + i - 1);
-        else if (q < 0 && i < nx && i <= I1) qx[f] = q * scale(j * nx + i);
+    // Skip both face sweeps when all scale factors are exactly one.
+    if (needsLimiter) {
+      const scale = (k: number) => (out[k] > h[k] && out[k] > 0 ? h[k] / out[k] : 1);
+      for (let j = J0; j <= J1; j++) {
+        for (let i = I0; i <= I1 + 1; i++) {
+          const f = j * (nx + 1) + i;
+          const q = qx[f];
+          if (q > 0 && i - 1 >= I0) qx[f] = q * scale(j * nx + i - 1);
+          else if (q < 0 && i < nx && i <= I1) qx[f] = q * scale(j * nx + i);
+        }
       }
-    }
-    for (let j = J0; j <= J1 + 1; j++) {
-      for (let i = I0; i <= I1; i++) {
-        const f = j * nx + i;
-        const q = qy[f];
-        if (q > 0 && j > 0 && j - 1 >= J0) qy[f] = q * scale((j - 1) * nx + i);
-        else if (q < 0 && j < ny && j <= J1) qy[f] = q * scale(j * nx + i);
+      for (let j = J0; j <= J1 + 1; j++) {
+        for (let i = I0; i <= I1; i++) {
+          const f = j * nx + i;
+          const q = qy[f];
+          if (q > 0 && j > 0 && j - 1 >= J0) qy[f] = q * scale((j - 1) * nx + i);
+          else if (q < 0 && j < ny && j <= J1) qy[f] = q * scale(j * nx + i);
+        }
       }
     }
 
