@@ -2,7 +2,7 @@ import { bankCells, type Bank } from './bank';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FeatureCollection, Polygon, MultiPolygon } from 'geojson';
 import { fetchJson } from '../lib/data';
-import type { LayerConfig, TerrainMeta } from '../lib/types';
+import { ravi, terrainMeta } from './modelData';
 import { loadElevation, planDomain, pointInRing, pxToLat, pxToLon, rasterizeRing, ringAreaKm2, type Domain, type Ring } from './grid';
 import type { SimStats } from './localInertial';
 import { HAZARD } from '../storm/frames';
@@ -59,7 +59,7 @@ function lut(): Uint8ClampedArray {
   return out;
 }
 
-export function useRainTest(terrain: LayerConfig | undefined, districtPath: string) {
+export function useRainTest(districtPath: string) {
   const [ring, setRing] = useState<Ring>([]);
   const [drawing, setDrawing] = useState(false);
   const [rainMm, setRainMm] = useState(30);
@@ -77,7 +77,6 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
   const [series, setSeries] = useState<{ minute: number; stored: number; out: number }[]>([]);
   const [domain, setDomain] = useState<Domain | null>(null);
   const [nSnaps, setNSnaps] = useState(0);
-  const [terrainMeta, setTerrainMeta] = useState<TerrainMeta | null>(null);
   const [district, setDistrict] = useState<[number, number][][]>([]);
 
   // ---- bank-breach mode (riverine view): water enters through a breach in the Ravi bank ----
@@ -93,16 +92,6 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
   const [bank,setBank]=useState<Bank>('auto');
   const [outlet,setOutlet]=useState<Omit<ReturnType<typeof bankCells>,'cells'> | null>(null);
   const validCells=useRef<Uint8Array | null>(null);
-  const [river, setRiver] = useState<{ line: [number, number][]; area: [number, number][] } | null>(null);
-  useEffect(() => {
-    void fetchJson<FeatureCollection>('data/river/ravi.geojson')
-      .then((fc) => {
-        const line = (fc.features[0].geometry as unknown as { coordinates: [number, number][] }).coordinates;
-        const area = (fc.features[1].geometry as Polygon).coordinates[0] as [number, number][];
-        setRiver({ line, area });
-      })
-      .catch(() => {});
-  }, []);
   const breachQ = (riverCusecs / 35.315) * (sharePct / 100); // m³/s through the breach
 
   const snaps = useRef<Snapshot[]>([]);
@@ -117,10 +106,6 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
   // seconds between stored snapshots: 2 min, longer for long runs so memory stays small (≤ ~360 snapshots)
   const snapRef = useRef(120);
 
-  useEffect(() => {
-    if (!terrain?.metaPath) return;
-    void fetchJson<TerrainMeta>(terrain.metaPath).then(setTerrainMeta).catch(() => {});
-  }, [terrain]);
   useEffect(() => {
     void fetchJson<FeatureCollection<Polygon | MultiPolygon>>(districtPath)
       .then((fc) => {
@@ -140,15 +125,11 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
 
   const check = useMemo((): { ok: boolean; message: string | null; plan: Domain | null } => {
     if (!closed) return { ok: false, message: null, plan: null };
-    if (!terrainMeta) return { ok: false, message: 'Terrain is still loading.', plan: null };
     if (mode === 'breach') {
-      if (!river) return {ok:false,message:'Ravi bank geometry unavailable or loading.',plan:null};
       if (!breach) return { ok: false, message: null, plan: null };
-      if (river) {
-        const kmLat = 111.32, kmLon = 111.32 * Math.cos((breach[1] * Math.PI) / 180);
-        const dmin = Math.min(...river.line.map(([x, y]) => Math.hypot((x - breach[0]) * kmLon, (y - breach[1]) * kmLat)));
-        if (dmin > 2) return { ok: false, message: `This point is ${dmin.toFixed(1)} km from the Ravi. Click on or next to the river bank.`, plan: null };
-      }
+      const kmLat = 111.32, kmLon = 111.32 * Math.cos((breach[1] * Math.PI) / 180);
+      const dmin = Math.min(...ravi.line.map(([x, y]) => Math.hypot((x - breach[0]) * kmLon, (y - breach[1]) * kmLat)));
+      if (dmin > 2) return { ok: false, message: `This point is ${dmin.toFixed(1)} km from the Ravi. Click on or next to the river bank.`, plan: null };
       // the full GEM-15 resolution (~16 m) for the breach, on a larger grid
       const p = planDomain(ring, terrainMeta.maxzoom, terrainMeta.bounds, 520, true);
       if ('error' in p) return { ok: false, message: p.error, plan: null };
@@ -162,7 +143,7 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     const p = planDomain(ring, terrainMeta.maxzoom, terrainMeta.bounds);
     if ('error' in p) return { ok: false, message: p.error, plan: null };
     return { ok: true, message: null, plan: p };
-  }, [closed, terrainMeta, ring, district, areaKm2, mode, breach, river]);
+  }, [closed, ring, district, areaKm2, mode, breach]);
 
   /* ---- drawing ---- */
   const startDrawing = useCallback(() => {
@@ -405,7 +386,6 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
   /** one model run on domain d. 'preview' shows the water as it comes (coarser grid, a few seconds);
    *  'full' runs on the 16 m grid in the background and replaces the preview when it is done. */
   const runOn = useCallback(async (d: Domain, level: 'preview' | 'full', id: number): Promise<boolean> => {
-    if (!terrain) return false;
     const preview = level === 'preview';
     const local: Snapshot[] = [];
     if (preview) {
@@ -423,15 +403,14 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
       snapRef.current = Math.max(120, Math.ceil(((hours + afterHours) * 3600) / 360 / 60) * 60);
     } else setRefining(0);
     try {
-      const z = await loadElevation(d, terrain.path, terrain.metaPath!);
+      const z = await loadElevation(d, { requireComplete: true });
       if(runId.current!==id) return false;
       let resolved: typeof outlet = null;
       let mask: Uint8Array;
       let inflow: { cells: Int32Array; tSec: number[]; q: number[] } | undefined;
       if (mode === 'breach' && breach) {
         mask = new Uint8Array(d.nx * d.ny); // no rain
-        if(!river) throw Error('Ravi bank geometry unavailable.');
-        const {cells,...position}=bankCells(d,z,river,breach,breachRect,bank);
+        const {cells,...position}=bankCells(d,z,ravi,breach,breachRect,bank);
         if(preview) setOutlet(position);
         resolved=position;
         const T = hours * 3600;
@@ -528,11 +507,11 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
       if (preview) { setError((e as Error).message); setStatus('error'); } else setRefining(null);
       return false;
     }
-  }, [terrain, ring, rainMm, hours, afterHours, losses, mode, breach, breachRect, river, breachQ, bank]);
+  }, [ring, rainMm, hours, afterHours, losses, mode, breach, breachRect, breachQ, bank]);
 
   /** quick pass one zoom coarser (~33 m, the whole spread in a few seconds), then the 16 m run */
   const run = useCallback(async () => {
-    if (!check.ok || !check.plan || !terrain || !terrainMeta) return;
+    if (!check.ok || !check.plan) return;
     const fine = check.plan;
     setOutlet(null);
     const id = ++runId.current;
@@ -546,7 +525,7 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     if(mode==='breach') coarse=null;
     const ok = await runOn(coarse ?? fine, 'preview', id);
     if (ok && coarse && runId.current === id) void runOn(fine, 'full', id);
-  }, [check, terrain, terrainMeta, ring, runOn, mode]);
+  }, [check, ring, runOn, mode]);
 
   /** stop the run now: the water so far stays, and can be played back */
   const stop = useCallback(() => {
@@ -700,7 +679,7 @@ export function useRainTest(terrain: LayerConfig | undefined, districtPath: stri
     setSharePct,
     breachQ,
     bank, setBank, outlet,
-    riverLine: river?.line ?? null,
+    riverLine: ravi.line,
   };
 }
 

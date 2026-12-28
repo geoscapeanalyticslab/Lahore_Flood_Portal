@@ -5,8 +5,8 @@
  * so each grid cell is exactly one pixel of the GEM-15 terrain tiles and the
  * result drops straight onto the map as a canvas overlay.
  */
-import { asset, fetchJson } from '../lib/data';
-import type { TerrainMeta } from '../lib/types';
+import { asset } from '../lib/data';
+import { terrainMeta } from './modelData';
 
 export const TILE = 256;
 const worldPx = (z: number) => TILE * 2 ** z;
@@ -132,7 +132,13 @@ function loadImageData(url: string): Promise<ImageData | null> {
   return new Promise((resolve) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
+    const timer = window.setTimeout(() => {
+      img.onload = img.onerror = null;
+      resolve(null);
+    }, 12000);
     img.onload = () => {
+      window.clearTimeout(timer);
+      if (img.naturalWidth !== TILE || img.naturalHeight !== TILE) return resolve(null);
       const c = document.createElement('canvas');
       c.width = img.naturalWidth;
       c.height = img.naturalHeight;
@@ -141,14 +147,13 @@ function loadImageData(url: string): Promise<ImageData | null> {
       ctx.drawImage(img, 0, 0);
       resolve(ctx.getImageData(0, 0, c.width, c.height));
     };
-    img.onerror = () => resolve(null); // a missing tile becomes a wall, not a failure
+    img.onerror = () => { window.clearTimeout(timer); resolve(null); };
     img.src = url;
   });
 }
 
 /** Elevation (true metres, EGM96) for every cell of the domain, from the GEM-15 tiles. */
-export async function loadElevation(d: Domain, terrainPath: string, metaPath: string): Promise<Float32Array> {
-  const meta = await fetchJson<TerrainMeta>(metaPath);
+export async function loadElevation(d: Domain, { requireComplete = false } = {}): Promise<Float32Array> {
   const z = new Float32Array(d.nx * d.ny).fill(NaN);
   const tx0 = Math.floor(d.px0 / TILE);
   const tx1 = Math.floor((d.px0 + d.nx - 1) / TILE);
@@ -157,10 +162,16 @@ export async function loadElevation(d: Domain, terrainPath: string, metaPath: st
   const jobs: Promise<void>[] = [];
   for (let tx = tx0; tx <= tx1; tx++) {
     for (let ty = ty0; ty <= ty1; ty++) {
-      const url = asset(terrainPath.replace('{z}', String(d.z)).replace('{x}', String(tx)).replace('{y}', String(ty)));
+      const url = asset(`data/terrain/${d.z}/${tx}/${ty}.png`);
       jobs.push(
-        loadImageData(url).then((img) => {
-          if (!img) return;
+        loadImageData(url).then(async (first) => {
+          // Missing tiles would act as artificial walls in the local model.
+          // The decorative city-wide flow layer can tolerate gaps.
+          const img = first ?? (requireComplete ? await loadImageData(url + '?retry=1') : null);
+          if (!img) {
+            if (requireComplete) throw new Error('Some terrain tiles did not load. Check your connection and run again. You can keep the same selection.');
+            return;
+          }
           const p = img.data;
           for (let j = 0; j < d.ny; j++) {
             const gy = d.py0 + j - ty * TILE;
@@ -169,7 +180,7 @@ export async function loadElevation(d: Domain, terrainPath: string, metaPath: st
               const gx = d.px0 + i - tx * TILE;
               if (gx < 0 || gx >= TILE) continue;
               const o = (gy * TILE + gx) * 4;
-              z[j * d.nx + i] = p[o] * 256 + p[o + 1] + p[o + 2] / 256 - 32768 + meta.datum_offset_m;
+              z[j * d.nx + i] = p[o] * 256 + p[o + 1] + p[o + 2] / 256 - 32768 + terrainMeta.datum_offset_m;
             }
           }
         }),

@@ -21,7 +21,6 @@ import { loadElevation, pointInRing } from '../sim/grid';
 import RainTestPanel from '../components/RainTestPanel';
 import { AreaRain } from '../components/WaterOverlays';
 import { useRainTest } from '../sim/useRainTest';
-import type { LayerConfig } from '../lib/types';
 import CompareTab, { type CompareState } from './CompareTab';
 import RoadmapSection from './RoadmapSection';
 import DepthCard, { type DepthInfo, type PlaceKind } from './DepthCard';
@@ -81,7 +80,6 @@ type Chip = 'flow' | 'hazard' | 'natural' | 'people' | 'satellite' | 'ground' | 
 
 type Tab = 'example' | 'mine' | 'draw' | 'alerts' | 'data' | 'river';
 
-const TERRAIN: LayerConfig = { id: 'gem15_terrain', name: 'GEM-15', group: 'Terrain', path: 'data/terrain/{z}/{x}/{y}.png', metaPath: 'data/terrain/terrain.json', type: 'raster-dem', units: 'm', source: 'GEM-15', data_date: null, status: 'verified', crs: 'EPSG:3857 tiles', defaultOn: true } as unknown as LayerConfig;
 const DISTRICT_BOUNDS: [[number, number], [number, number]] = [[74.0, 31.2], [74.655, 31.715]];
 
 export default function StormView() {
@@ -110,7 +108,7 @@ export default function StormView() {
   const [fisTab, setFisTab] = useState<FisTab>('overview');
   const [landing, setLanding] = useState(true);
   const showModel = fisTab === 'urban' || fisTab === 'river';
-  const test = useRainTest(TERRAIN, 'data/boundary/lahore_district.geojson');
+  const test = useRainTest('data/boundary/lahore_district.geojson');
   const testLive = (test.status === 'running' || test.status === 'done') && !!test.domain && !!test.canvas;
   const cityActive=showModel && !landing && test.status==='idle' && !test.picking && !test.drawing;
   const [chips, setChips] = useState<Record<Chip, boolean>>({ flow: true, hazard: false, natural: true, people: false, satellite: false, ground: true, realistic: true, lightning: true, photos: false, zones: false, depth: true, drops: false, traffic: false });
@@ -345,7 +343,7 @@ export default function StormView() {
     const { z, nx, ny, dx_m, coordinates } = stats.grid;
     const px0 = Math.round(lonToPx(coordinates[0][0], z)), py0 = Math.round(latToPx(coordinates[0][1], z));
     let cancelled = false;
-    loadElevation({ z, px0, py0, nx, ny, dx: dx_m, coordinates }, 'data/terrain/{z}/{x}/{y}.png', 'data/terrain/terrain.json')
+    loadElevation({ z, px0, py0, nx, ny, dx: dx_m, coordinates })
       .then((e) => { if (!cancelled) elev.current = e; })
       .catch(() => {});
     return () => { cancelled = true; };
